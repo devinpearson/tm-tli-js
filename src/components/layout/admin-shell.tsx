@@ -1,0 +1,61 @@
+import { BarChart3, BookOpen, LayoutDashboard, Users } from "lucide-react";
+import Link from "next/link";
+
+import { cn } from "@/lib/utils";
+
+const links = [
+  { href: "/admin", label: "Overview", icon: LayoutDashboard },
+  { href: "/admin/courses", label: "Courses", icon: BookOpen },
+  { href: "/admin/users", label: "Users", icon: Users },
+  { href: "/admin/reports", label: "Reports", icon: BarChart3 },
+];
+
+export function AdminShell({
+  children,
+  pathname,
+  title,
+}: {
+  children: React.ReactNode;
+  pathname: string;
+  title?: string;
+}) {
+  return (
+    <div className="min-h-dvh bg-background">
+      <header className="sticky top-0 z-30 border-b bg-background/95 backdrop-blur">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4">
+          <div>
+            <p className="text-xs text-muted-foreground">Admin</p>
+            <h1 className="text-base font-semibold md:text-lg">{title ?? "Administration"}</h1>
+          </div>
+          <Link href="/dashboard" className="text-sm font-medium text-primary">
+            Learner view
+          </Link>
+        </div>
+      </header>
+
+      <div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 md:grid-cols-[220px_1fr]">
+        <nav className="flex gap-2 overflow-x-auto pb-2 md:flex-col md:overflow-visible md:pb-0">
+          {links.map(({ href, label, icon: Icon }) => {
+            const active = href === "/admin" ? pathname === "/admin" : pathname.startsWith(href);
+            return (
+              <Link
+                key={href}
+                href={href}
+                className={cn(
+                  "flex min-h-11 shrink-0 items-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors",
+                  active
+                    ? "bg-primary text-primary-foreground"
+                    : "bg-muted/50 text-muted-foreground hover:bg-muted hover:text-foreground",
+                )}
+              >
+                <Icon className="size-4" />
+                {label}
+              </Link>
+            );
+          })}
+        </nav>
+        <main>{children}</main>
+      </div>
+    </div>
+  );
+}

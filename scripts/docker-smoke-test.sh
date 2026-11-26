@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Runs a freshly built image against a throwaway PostgreSQL before it is pushed:
+#   scripts/docker-smoke-test.sh ghcr.io/devinpearson/tli:sha-abc1234
+set -euo pipefail
+
+IMAGE="${1:?usage: docker-smoke-test.sh <image>}"
+RUN_ID="tli-smoke-$$"
+NET="$RUN_ID-net"
+PORT="${SMOKE_PORT:-18095}"
+PG_IMAGE="postgres:16.15-alpine"
+base="http://127.0.0.1:$PORT"
+
+cleanup() {
+  docker rm -f "$RUN_ID-app" "$RUN_ID-db" "$RUN_ID-nodb" >/dev/null 2>&1 || true
+  docker network rm "$NET" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+fail() {
+  echo "SMOKE TEST FAILED: $*" >&2
+  docker logs "$RUN_ID-app" 2>&1 | tail -40 >&2 || true
+  exit 1
+}
+
+docker network create "$NET" >/dev/null
+
+echo "1. Refuses to start without a database"
+if docker run --name "$RUN_ID-nodb" --network "$NET" -e AUTH_SECRET=x -e POSTGRES_HOST=nowhere \
+  -e POSTGRES_PASSWORD=x "$IMAGE" >/dev/null 2>&1; then
+  fail "the app started without a database"
+fi
+
+echo "2. Migrates an empty database and reports healthy"
+docker run -d --name "$RUN_ID-db" --network "$NET" \
+  -e POSTGRES_DB=tli -e POSTGRES_USER=tli -e POSTGRES_PASSWORD=smoke \
+  "$PG_IMAGE" >/dev/null
+for _ in $(seq 1 30); do
+  docker exec "$RUN_ID-db" pg_isready -U tli -d tli >/dev/null 2>&1 && break
+  sleep 1
+done
+
+# Same restrictions as deploy/compose.yml.
+docker run -d --name "$RUN_ID-app" --network "$NET" -p "127.0.0.1:$PORT:3000" \
+  --read-only --tmpfs /tmp --tmpfs /app/.next/cache:uid=1000,gid=1000 \
+  -e POSTGRES_HOST="$RUN_ID-db" -e POSTGRES_DB=tli -e POSTGRES_USER=tli \
+  -e POSTGRES_PASSWORD=smoke -e AUTH_SECRET=smoke-secret -e AUTH_URL="$base" \
+  "$IMAGE" >/dev/null
+
+for _ in $(seq 1 60); do
+  curl -fsS "$base/api/health" >/dev/null 2>&1 && break
+  sleep 1
+done
+curl -fsS "$base/api/health" | grep -q '"ok"' || fail "/api/health is not ok"
+# Read the logs first: with pipefail, `docker logs | grep -q` fails when grep exits early.
+app_logs=$(docker logs "$RUN_ID-app" 2>&1)
+grep -q "20261126000000_init" <<<"$app_logs" || fail "migrations did not run"
+
+echo "3. Runs as a non-root user"
+[ "$(docker exec "$RUN_ID-app" id -u)" != "0" ] || fail "the app runs as root"
+
+echo "4. Serves the app, its files and its auth gate"
+curl -fsS "$base/login" | grep -qi "<html" || fail "the login page is not served"
+curl -fsS "$base/register" | grep -qi "<html" || fail "the register page is not served"
+curl -fsS "$base/files/officer-checklist.txt" >/dev/null || fail "public files are not served"
+redirect=$(curl -s -o /dev/null -w '%{redirect_url}' "$base/dashboard")
+[[ "$redirect" == */login\?callbackUrl=%2Fdashboard ]] ||
+  fail "signed-out visitors are not sent to login from the dashboard (got '$redirect')"
+
+register() {
+  curl -s -o /dev/null -w '%{http_code}' -X POST "$base/api/register" \
+    -H 'content-type: application/json' -d "$1"
+}
+[ "$(register '{}')" = "400" ] || fail "registration does not validate its input"
+learner='{"memberNumber":"12345678","email":"smoke@example.com","name":"Smoke Test"}'
+[ "$(register "$learner")" = "200" ] || fail "could not register a learner"
+[ "$(register "$learner")" = "409" ] || fail "a duplicate registration was accepted"
+
+echo "Smoke test passed"

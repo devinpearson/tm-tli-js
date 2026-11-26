@@ -1,0 +1,15 @@
+node_modules
+**/node_modules
+.next
+coverage
+.git
+.github
+.env
+**/.env
+.claude
+*.md
+.DS_Store
+*.tsbuildinfo
+prisma/dev.db*
+deploy/compose.yml
+compose.dev.yml

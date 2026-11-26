@@ -1,0 +1,72 @@
+# TLI (Toastmasters Leadership Institute LMS) on the server, in ~/stacks/tli. See deploy/README.md.
+#
+# The Ansible playbook (ansible/hetzner playbooks/configure-tli.yml) writes secrets.env
+# (POSTGRES_PASSWORD, AUTH_SECRET, ADMIN_EMAILS, EMAIL_SERVER, EMAIL_FROM), which never leaves the
+# server. The GitHub workflow copies this file and writes IMAGE_TAG and APP_PORT to the .env beside
+# it on every deploy.
+name: tli
+
+services:
+  # Not published: only the app reaches it, on this stack's network.
+  db:
+    image: postgres:16.15-alpine
+    restart: unless-stopped
+    labels:
+      autoheal: "true"
+    environment:
+      POSTGRES_DB: tli
+      POSTGRES_USER: tli
+    env_file:
+      - secrets.env
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tli -d tli"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  app:
+    image: ghcr.io/devinpearson/tli:${IMAGE_TAG:-latest}
+    # The server's monitoring (ansible monitoring_required_containers) expects this name.
+    container_name: tli
+    restart: unless-stopped
+    labels:
+      autoheal: "true"
+    environment:
+      NODE_ENV: production
+      POSTGRES_HOST: db
+      POSTGRES_DB: tli
+      POSTGRES_USER: tli
+      AUTH_URL: ${AUTH_URL:-https://tli.devinpearson.me}
+    env_file:
+      - secrets.env
+    read_only: true
+    tmpfs:
+      - /tmp
+      # Next.js writes its fetch and image caches here.
+      - /app/.next/cache:uid=1000,gid=1000
+    # Loopback only: nginx on the host proxies the public site; nothing else should reach the app.
+    ports:
+      - "127.0.0.1:${APP_PORT:-8095}:3000"
+    # Applies pending migrations, then serves; /api/health also checks the database.
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    stop_grace_period: 15s
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:

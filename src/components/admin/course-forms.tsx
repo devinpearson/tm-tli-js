@@ -1,0 +1,106 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { ButtonLink } from "@/components/ui/button-link";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+
+export function CreateCourseForm() {
+  const router = useRouter();
+  const [title, setTitle] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    setLoading(true);
+    setError(null);
+
+    const response = await fetch("/api/admin/courses", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title }),
+    });
+
+    const data = await response.json();
+    setLoading(false);
+
+    if (!response.ok) {
+      setError(data.error ?? "Unable to create course.");
+      return;
+    }
+
+    router.push(`/admin/courses/${data.id}`);
+    router.refresh();
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>New course</CardTitle>
+        <CardDescription>
+          Create a course, then add modules and lessons using either Vimeo or local video URLs.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="title">Course title</Label>
+            <Input
+              id="title"
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+              required
+            />
+          </div>
+          {error ? <p className="text-sm text-destructive">{error}</p> : null}
+          <Button type="submit" className="min-h-11 w-full md:w-auto" disabled={loading}>
+            {loading ? "Creating..." : "Create course"}
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+type CourseListItem = {
+  id: string;
+  title: string;
+  slug: string;
+  published: boolean;
+  _count: { courseProgress: number };
+};
+
+export function CourseList({ courses }: { courses: CourseListItem[] }) {
+  return (
+    <div className="space-y-3">
+      {courses.map((course) => (
+        <Card key={course.id}>
+          <CardHeader className="gap-2">
+            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+              <div>
+                <CardTitle className="text-lg">{course.title}</CardTitle>
+                <CardDescription>
+                  /courses/{course.slug} · {course._count.courseProgress} enrollments
+                </CardDescription>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <ButtonLink href={`/admin/courses/${course.id}`} variant="outline">
+                  Manage
+                </ButtonLink>
+                {course.published ? (
+                  <ButtonLink href={`/courses/${course.slug}`} variant="secondary">
+                    Preview
+                  </ButtonLink>
+                ) : null}
+              </div>
+            </div>
+          </CardHeader>
+        </Card>
+      ))}
+    </div>
+  );
+}

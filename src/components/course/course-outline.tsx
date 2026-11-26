@@ -1,0 +1,112 @@
+import type { LessonProgress } from "@prisma/client";
+import { CheckCircle2, Circle, Download, HardDrive, PlayCircle } from "lucide-react";
+import Link from "next/link";
+import { Badge } from "@/components/ui/badge";
+import { ExternalButtonLink } from "@/components/ui/button-link";
+import type { CourseWithContent } from "@/lib/courses";
+import { flattenLessons, formatDuration, getLessonPercent, isLessonComplete } from "@/lib/courses";
+import { cn } from "@/lib/utils";
+
+export function CourseOutline({
+  course,
+  lessonProgressMap,
+  currentLessonId,
+  courseSlug,
+}: {
+  course: CourseWithContent;
+  lessonProgressMap: Map<string, LessonProgress>;
+  currentLessonId?: string;
+  courseSlug: string;
+}) {
+  return (
+    <div className="space-y-4">
+      {course.modules.map((module) => (
+        <div key={module.id} className="space-y-2">
+          <div className="space-y-2">
+            <h3 className="text-sm font-semibold">{module.title}</h3>
+            {module.description ? (
+              <p className="whitespace-pre-wrap text-sm text-muted-foreground">
+                {module.description}
+              </p>
+            ) : null}
+            {module.resourceUrl ? (
+              <ExternalButtonLink
+                href={module.resourceUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                download
+                variant="outline"
+                className="min-h-11 w-full justify-start gap-2 md:w-auto"
+              >
+                <Download className="size-4" />
+                {module.resourceLabel ?? "Download file"}
+              </ExternalButtonLink>
+            ) : null}
+          </div>
+          <div className="space-y-2">
+            {module.lessons.map((lesson) => {
+              const progress = lessonProgressMap.get(lesson.id);
+              const complete = isLessonComplete(lesson, progress, course.minWatchPercent);
+              const percent = getLessonPercent(lesson, progress);
+              const isCurrent = lesson.id === currentLessonId;
+              const notStarted = percent === 0 && !complete;
+
+              return (
+                <Link
+                  key={lesson.id}
+                  href={`/courses/${courseSlug}/lessons/${lesson.id}`}
+                  className={cn(
+                    "flex min-h-11 items-center gap-3 rounded-lg border px-3 py-3 transition-colors",
+                    complete && "border-primary/25 bg-primary/5 hover:bg-primary/10",
+                    isCurrent && !complete && "border-primary bg-primary/5",
+                    notStarted && !isCurrent && "bg-muted/30 hover:bg-muted/50",
+                    !complete && !isCurrent && !notStarted && "hover:bg-muted/50",
+                  )}
+                >
+                  {complete ? (
+                    <CheckCircle2 className="size-5 shrink-0 fill-primary text-primary-foreground" />
+                  ) : isCurrent ? (
+                    <PlayCircle className="size-5 shrink-0 text-primary" />
+                  ) : (
+                    <Circle className="size-5 shrink-0 stroke-[2.5] text-muted-foreground/70" />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p
+                      className={cn(
+                        "truncate text-sm font-medium",
+                        notStarted && "text-muted-foreground",
+                      )}
+                    >
+                      {lesson.title}
+                    </p>
+                    <p
+                      className={cn(
+                        "text-xs",
+                        complete ? "font-medium text-primary" : "text-muted-foreground",
+                      )}
+                    >
+                      {formatDuration(lesson.durationSeconds)}
+                      {" · "}
+                      {complete ? "Completed" : notStarted ? "Not started" : `${percent}% watched`}
+                    </p>
+                  </div>
+                  {lesson.mediaType === "LOCAL" ? (
+                    <HardDrive className="size-4 shrink-0 text-muted-foreground" />
+                  ) : null}
+                  {!lesson.required ? (
+                    <Badge variant="secondary" className="shrink-0">
+                      Optional
+                    </Badge>
+                  ) : null}
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+      {flattenLessons(course).length === 0 ? (
+        <p className="text-sm text-muted-foreground">No lessons yet.</p>
+      ) : null}
+    </div>
+  );
+}
