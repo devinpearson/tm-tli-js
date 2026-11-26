@@ -16,8 +16,10 @@ the database.
   - `POSTGRES_PASSWORD`: URL-safe (alphanumeric); the app builds `DATABASE_URL` from it.
   - `AUTH_SECRET`: `openssl rand -base64 32`.
   - `ADMIN_EMAILS`: comma-separated emails that become admins when they register or sign in.
-  - `EMAIL_SERVER`, `EMAIL_FROM`: SMTP for magic links. Without them sign-in links only go to
-    the container log.
+  - `EMAIL_SERVER`, `EMAIL_FROM`: SMTP for all email (sign-in links, completion certificates,
+    reminders). Without them every email, sign-in links included, only goes to the container log.
+  - `CRON_SECRET`: `openssl rand -hex 32`. The bearer secret for scheduled jobs (below); while it
+    is unset `/api/cron/*` answers `503` and no reminders are sent.
 
   `compose.yml` also sets `TM_API_URL`, the Toastmasters reports API that registration and the
   profile use to look clubs up (default `https://tm-api.devinpearson.me`; override it in the
@@ -37,6 +39,38 @@ the database.
 
 Secrets: `SERVER_HOST`, `SERVER_USER`, `SERVER_SSH_KEY`. Repository variable `APP_PORT`
 (default 8095).
+
+## Emails and the reminder cron
+
+The app sends three kinds of email, all through [../src/lib/email.ts](../src/lib/email.ts) with the
+shared layout in [../src/lib/email-templates.ts](../src/lib/email-templates.ts): sign-in and
+registration links, a certificate email when a learner completes a course, and reminders about
+unfinished courses ([../src/lib/reminders.ts](../src/lib/reminders.ts)). Links in them use
+`AUTH_URL`, so it must be the public URL.
+
+Reminders go to learners who have reminders on (profile, or the unsubscribe link in each
+reminder), for courses that are in progress on a published course with no activity for 7 days,
+at most once every 14 days per course. Each run sends one email per learner, to at most 200
+learners; `more: true` in the answer means the rest are picked up by the next run. The host calls
+it once a day; Ansible should install this cron entry for the deploy user (crontab or
+`/etc/cron.d/tli-reminders`), reading the secret from `secrets.env` (written unquoted, `CRON_SECRET=…`) and the port from
+the stack's `.env`:
+
+```cron
+0 8 * * * cd ~/stacks/tli && . ./.env && CRON_SECRET=$(grep '^CRON_SECRET=' secrets.env | cut -d= -f2-) && curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" "http://127.0.0.1:${APP_PORT:-8095}/api/cron/reminders" >> ~/stacks/tli/reminders.log 2>&1
+```
+
+The answer is JSON counts, e.g. `{"learners":12,"sent":12,"failed":0,"skipped":0,"more":false}`;
+`401` means the secret doesn't match, `503` that `CRON_SECRET` isn't set in the container. The
+counts are also in `docker compose logs app`. A reminder whose sending fails is retried on the
+next run.
+
+Unsubscribing: each reminder links to `/unsubscribe?token=…` (an HMAC of the user id under a key
+derived from `AUTH_SECRET`; rotating `AUTH_SECRET` breaks the links in emails already sent).
+Opening it only shows a confirmation button; the button, and mail clients' own unsubscribe
+buttons (`List-Unsubscribe` with `List-Unsubscribe-Post`, RFC 8058), POST to the same URL. Gmail
+and Yahoo only show their button for mail that passes DKIM, so sign mail from `EMAIL_FROM`'s
+domain.
 
 ## Rate limits and security headers
 

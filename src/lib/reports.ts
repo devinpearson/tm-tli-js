@@ -1,0 +1,249 @@
+/**
+ * The progress report (/admin/reports): one row per learner per course they're enrolled in
+ * (enrolled = has a CourseProgress). The query itself is getReportData in src/lib/queries.ts;
+ * this module holds everything around it that doesn't need a database: reading the filters,
+ * pagination, turning database rows into report rows, and the CSV columns.
+ *
+ * No database access here, so the tests run without DATABASE_URL.
+ */
+
+import type { CourseProgressStatus } from "@prisma/client";
+
+import { canonicalClubNumber } from "@/lib/clubs";
+import { formatStatus } from "@/lib/courses";
+import type { CsvValue } from "@/lib/csv";
+
+export const REPORT_PAGE_SIZE = 50;
+
+/** Rows fetched per query while streaming the CSV export. */
+export const REPORT_CSV_BATCH_SIZE = 500;
+
+export const REPORT_STATUSES = [
+  "NOT_STARTED",
+  "IN_PROGRESS",
+  "COMPLETED",
+] as const satisfies readonly CourseProgressStatus[];
+
+export type ReportFilters = {
+  courseId?: string;
+  district?: string;
+  /** Canonical (no leading zeros) when it's a club number. */
+  clubNumber?: string;
+  officerRole?: string;
+  status?: CourseProgressStatus;
+};
+
+type QueryInput = URLSearchParams | Record<string, string | string[] | undefined>;
+
+function read(input: QueryInput, key: string): string | undefined {
+  const raw = input instanceof URLSearchParams ? input.get(key) : input[key];
+  const value = (Array.isArray(raw) ? raw[0] : raw)?.trim();
+  return value ? value : undefined;
+}
+
+/** Filters and page from a query string. Unknown statuses and bad page numbers are ignored. */
+export function parseReportQuery(input: QueryInput): { filters: ReportFilters; page: number } {
+  const status = read(input, "status");
+  const clubNumber = read(input, "clubNumber");
+  const filters: ReportFilters = {};
+
+  const courseId = read(input, "courseId");
+  if (courseId) filters.courseId = courseId;
+  const district = read(input, "district");
+  if (district) filters.district = district;
+  if (clubNumber) filters.clubNumber = canonicalClubNumber(clubNumber) ?? clubNumber;
+  const officerRole = read(input, "officerRole");
+  if (officerRole) filters.officerRole = officerRole;
+  if (status && (REPORT_STATUSES as readonly string[]).includes(status)) {
+    filters.status = status as CourseProgressStatus;
+  }
+
+  return { filters, page: parsePage(read(input, "page")) };
+}
+
+export function parsePage(value: string | undefined | null): number {
+  if (!value || !/^\d{1,9}$/.test(value)) return 1;
+  return Math.max(1, Number(value));
+}
+
+/** The query string for a set of filters (and page), as the reports API reads it. */
+export function reportQueryString(
+  filters: ReportFilters,
+  extra: Record<string, string | number | undefined> = {},
+): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries({ ...filters, ...extra })) {
+    if (value !== undefined && value !== "") params.set(key, String(value));
+  }
+  return params.toString();
+}
+
+export type Pagination = {
+  page: number;
+  pageSize: number;
+  pageCount: number;
+  total: number;
+  offset: number;
+  /** 1-based position of the first and last row on this page; 0 when there are none. */
+  from: number;
+  to: number;
+};
+
+/** Page maths. A page past the end is moved back to the last page. */
+export function paginate(total: number, page: number, pageSize = REPORT_PAGE_SIZE): Pagination {
+  const size = Math.max(1, Math.floor(pageSize));
+  const count = Math.max(0, Math.floor(total));
+  const pageCount = Math.max(1, Math.ceil(count / size));
+  const current = Math.min(Math.max(1, Math.floor(page) || 1), pageCount);
+  const offset = (current - 1) * size;
+  return {
+    page: current,
+    pageSize: size,
+    pageCount,
+    total: count,
+    offset,
+    from: count === 0 ? 0 : offset + 1,
+    to: Math.min(count, offset + size),
+  };
+}
+
+/**
+ * One lesson's percent exactly as the report's SQL computes it, written out step by step so the
+ * tests can hold it against getLessonPercent in src/lib/courses.ts:
+ *
+ *   x = playedSeconds::float8 / durationSeconds::float8 * 100   (same IEEE double operations)
+ *   round(x) = floor(x) + (x - floor(x) >= 0.5 ? 1 : 0)        (JavaScript's Math.round:
+ *                                                                halves go up, not to even)
+ *   percent = least(100, round(x)), or 0 when durationSeconds is 0
+ *
+ * Postgres' own round(float8) rounds halves to even, which is why the SQL spells this out.
+ */
+export function sqlLessonPercent(playedSeconds: number, durationSeconds: number): number {
+  if (durationSeconds === 0) return 0;
+  const x = (playedSeconds / durationSeconds) * 100;
+  const floor = Math.floor(x);
+  return Math.min(100, floor + (x - floor >= 0.5 ? 1 : 0));
+}
+
+/**
+ * The course percent from the SQL's per-learner aggregate: the sum of the lesson percents over
+ * the course's required lessons and how many there are. Same last step as computeCoursePercent.
+ */
+export function coursePercentFromTotals(lessonPercentSum: number, requiredLessons: number): number {
+  if (requiredLessons <= 0) return 0;
+  return Math.round(lessonPercentSum / requiredLessons);
+}
+
+/** A row as getReportData's SQL returns it. */
+export type ReportDbRow = {
+  progressId: string;
+  userId: string;
+  name: string;
+  email: string;
+  memberNumber: string;
+  clubNumber: string | null;
+  clubName: string | null;
+  district: string | null;
+  officerRole: string | null;
+  courseId: string;
+  courseTitle: string;
+  status: CourseProgressStatus;
+  enrolledAt: Date;
+  lastActivity: Date;
+  completedAt: Date | null;
+  lessonPercentSum: number;
+  requiredLessons: number;
+  timesCompleted: number;
+  lastCompletedAt: Date | null;
+};
+
+export type ReportRow = {
+  progressId: string;
+  userId: string;
+  name: string;
+  email: string;
+  memberNumber: string;
+  clubNumber: string;
+  clubName: string;
+  district: string;
+  officerRole: string;
+  courseId: string;
+  courseTitle: string;
+  status: CourseProgressStatus;
+  statusLabel: string;
+  percent: number;
+  lastActivity: string;
+  /** When the current attempt was completed, else the latest recorded completion, else null. */
+  completedAt: string | null;
+  /** Completions on record (CourseCompletion), across training rounds. */
+  timesCompleted: number;
+};
+
+export function toReportRow(row: ReportDbRow): ReportRow {
+  const completedAt = row.completedAt ?? row.lastCompletedAt;
+  return {
+    progressId: row.progressId,
+    userId: row.userId,
+    name: row.name,
+    email: row.email,
+    memberNumber: row.memberNumber,
+    clubNumber: row.clubNumber ?? "",
+    clubName: row.clubName ?? "",
+    district: row.district ?? "",
+    officerRole: row.officerRole ?? "",
+    courseId: row.courseId,
+    courseTitle: row.courseTitle,
+    status: row.status,
+    statusLabel: formatStatus(row.status),
+    percent: coursePercentFromTotals(Number(row.lessonPercentSum), Number(row.requiredLessons)),
+    lastActivity: new Date(row.lastActivity).toISOString(),
+    completedAt: completedAt ? new Date(completedAt).toISOString() : null,
+    timesCompleted: Number(row.timesCompleted),
+  };
+}
+
+export const REPORT_CSV_HEADERS = [
+  "Name",
+  "Member number",
+  "Email",
+  "Club number",
+  "Club name",
+  "District",
+  "Officer role",
+  "Course",
+  "Status",
+  "Percent",
+  "Last activity",
+  "Completed at",
+  "Times completed",
+] as const;
+
+export function reportCsvValues(row: ReportRow): CsvValue[] {
+  return [
+    row.name,
+    row.memberNumber,
+    row.email,
+    row.clubNumber,
+    row.clubName,
+    row.district,
+    row.officerRole,
+    row.courseTitle,
+    row.statusLabel,
+    row.percent,
+    row.lastActivity,
+    row.completedAt ?? "",
+    row.timesCompleted,
+  ];
+}
+
+/** Keyset cursor for walking the whole report in order (the CSV export). */
+export type ReportCursor = { name: string; userId: string; courseTitle: string; courseId: string };
+
+export function cursorAfter(row: Pick<ReportRow, "name" | "userId" | "courseTitle" | "courseId">) {
+  return {
+    name: row.name,
+    userId: row.userId,
+    courseTitle: row.courseTitle,
+    courseId: row.courseId,
+  } satisfies ReportCursor;
+}

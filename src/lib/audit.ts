@@ -1,0 +1,122 @@
+/**
+ * The audit log: admin actions that change someone else's records (resetting a learner's
+ * progress, changing a role). Entries keep the actor's name and email as they were, so they stay
+ * readable when the account changes or is deleted.
+ *
+ * Writes take the transaction client of the change they describe, so the change and its entry
+ * are saved together or not at all. Prisma is only imported where it's used, so the summaries
+ * can be unit-tested without DATABASE_URL.
+ */
+
+import type { Prisma } from "@prisma/client";
+
+import { paginate } from "@/lib/reports";
+
+export const AUDIT_PAGE_SIZE = 50;
+
+export const AUDIT_ACTIONS = {
+  progressReset: "progress.reset",
+  userRole: "user.role",
+} as const;
+
+export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
+
+export const AUDIT_ACTION_LABELS: Record<string, string> = {
+  [AUDIT_ACTIONS.progressReset]: "Progress reset",
+  [AUDIT_ACTIONS.userRole]: "Role change",
+};
+
+export function auditActionLabel(action: string): string {
+  return AUDIT_ACTION_LABELS[action] ?? action;
+}
+
+type Person = { name: string | null; email: string };
+
+/** "Name <email>", or just the email when there's no name. */
+export function personLabel(person: Person): string {
+  const name = person.name?.trim();
+  return name ? `${name} <${person.email}>` : person.email;
+}
+
+const ROLE_LABELS: Record<string, string> = { ADMIN: "Admin", LEARNER: "Learner" };
+
+export function progressResetSummary(input: {
+  learner: Person;
+  courseTitle: string;
+  status: string | null;
+  percent?: number | null;
+  timesCompleted?: number;
+}): string {
+  const state = input.status
+    ? ` (was ${formatState(input.status)}${input.percent == null ? "" : `, ${input.percent}%`})`
+    : " (nothing to reset)";
+  const kept =
+    input.timesCompleted && input.timesCompleted > 0
+      ? ` ${input.timesCompleted} earlier completion${input.timesCompleted === 1 ? "" : "s"} kept on record.`
+      : "";
+  return `Reset ${personLabel(input.learner)}'s progress in "${input.courseTitle}"${state}.${kept}`;
+}
+
+function formatState(status: string): string {
+  switch (status) {
+    case "NOT_STARTED":
+      return "not started";
+    case "IN_PROGRESS":
+      return "in progress";
+    case "COMPLETED":
+      return "completed";
+    default:
+      return status.toLowerCase();
+  }
+}
+
+export function roleChangeSummary(input: { user: Person; from: string; to: string }): string {
+  const from = ROLE_LABELS[input.from] ?? input.from;
+  const to = ROLE_LABELS[input.to] ?? input.to;
+  return `Changed ${personLabel(input.user)} from ${from} to ${to}.`;
+}
+
+export type AuditEntryInput = {
+  actor: { id: string } & Person;
+  action: AuditAction;
+  targetUserId?: string | null;
+  courseId?: string | null;
+  summary: string;
+};
+
+export function auditEntryData(input: AuditEntryInput): Prisma.AuditLogUncheckedCreateInput {
+  return {
+    actorId: input.actor.id,
+    actorName: personLabel(input.actor),
+    action: input.action,
+    targetUserId: input.targetUserId ?? null,
+    courseId: input.courseId ?? null,
+    summary: input.summary,
+  };
+}
+
+/** Writes an entry with the transaction client of the change it records. */
+export async function recordAudit(tx: Prisma.TransactionClient, input: AuditEntryInput) {
+  return tx.auditLog.create({ data: auditEntryData(input) });
+}
+
+/** The actor's name and email now, for the entry. Null when the account is gone. */
+export async function findActor(tx: Prisma.TransactionClient, actorId: string) {
+  const actor = await tx.user.findUnique({
+    where: { id: actorId },
+    select: { id: true, name: true, email: true },
+  });
+  return actor;
+}
+
+/** The latest entries, newest first, a page at a time. */
+export async function listAuditEntries(page: number, pageSize = AUDIT_PAGE_SIZE) {
+  const { prisma } = await import("@/lib/prisma");
+  const pagination = paginate(await prisma.auditLog.count(), page, pageSize);
+  const entries = await prisma.auditLog.findMany({
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    skip: pagination.offset,
+    take: pagination.pageSize,
+  });
+  return { entries, pagination };
+}

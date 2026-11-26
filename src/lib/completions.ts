@@ -70,7 +70,8 @@ export async function recordCompletion(
 /**
  * Marks a course complete and records the completion, once. Two requests finishing the same
  * course at the same moment can both get here; only the one whose update finds completedAt still
- * empty records a completion. Returns whether this call completed it.
+ * empty records a completion. Returns whether this call completed it, and then emails the learner
+ * their certificate (after the transaction; a failed email never fails the request).
  */
 export async function completeCourse(
   courseProgressId: string,
@@ -80,13 +81,60 @@ export async function completeCourse(
   // Imported here so the pure helpers above can be unit-tested without a database.
   const { prisma } = await import("@/lib/prisma");
   const completedAt = new Date();
-  return prisma.$transaction(async (tx) => {
+  const completion = await prisma.$transaction(async (tx) => {
     const { count } = await tx.courseProgress.updateMany({
       where: { id: courseProgressId, completedAt: null },
       data: { status: CourseProgressStatus.COMPLETED, completedAt },
     });
-    if (count === 0) return false;
-    await recordCompletion(tx, { userId, courseId, completedAt });
-    return true;
+    if (count === 0) return null;
+    return recordCompletion(tx, { userId, courseId, completedAt });
   });
+  if (!completion) return false;
+  await scheduleCompletionEmail(completion.id);
+  return true;
+}
+
+/** Runs the completion email after the response when Next.js can (after()), else in the background. */
+async function scheduleCompletionEmail(completionId: string) {
+  const task = () =>
+    sendCompletionEmail(completionId).catch((error) => {
+      console.error(`[TLI] Completion email for ${completionId} failed:`, error);
+    });
+  try {
+    const { after } = await import("next/server");
+    after(task);
+  } catch {
+    // Outside a request (scripts, tests): fire and forget.
+    void task();
+  }
+}
+
+async function sendCompletionEmail(completionId: string) {
+  const [{ prisma }, { sendEmail }, { completionEmail }, certificates] = await Promise.all([
+    import("@/lib/prisma"),
+    import("@/lib/email"),
+    import("@/lib/email-templates"),
+    import("@/lib/certificates"),
+  ]);
+  const completion = await prisma.courseCompletion.findUniqueOrThrow({
+    where: { id: completionId },
+    select: {
+      name: true,
+      courseTitle: true,
+      certificateCode: true,
+      user: { select: { email: true } },
+    },
+  });
+  const origin = await certificates
+    .getAppOrigin()
+    .catch(() => certificates.resolveAppOrigin(process.env.AUTH_URL, null, null));
+  const code = completion.certificateCode;
+  const message = completionEmail({
+    name: completion.name,
+    courseTitle: completion.courseTitle,
+    certificateCode: code,
+    certificateUrl: `${origin}/certificates/${code}`,
+    verifyUrl: certificates.certificateVerifyUrl(origin, code),
+  });
+  await sendEmail({ to: completion.user.email, ...message });
 }

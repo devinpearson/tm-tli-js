@@ -18,7 +18,8 @@ export default async function AdminReportsPage() {
       <div>
         <h2 className="text-2xl font-semibold tracking-tight">Progress reports</h2>
         <p className="mt-1 text-muted-foreground">
-          Filter by course, club, and district. Export CSV for board packs.
+          Each learner's progress in each course they're enrolled in. Filter by course, status,
+          officer role, district or club, and export CSV for board packs.
         </p>
       </div>
       <ReportsAdmin courses={courses} />

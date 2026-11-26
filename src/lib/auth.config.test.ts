@@ -37,6 +37,8 @@ describe("authorized", () => {
     expect(authorize("/api/clubs?q=speakers")).toBe(true);
     expect(authorize("/verify/TLI-7K3M-Q9TB")).toBe(true);
     expect(authorize("/verify")).toBe(true);
+    expect(authorize("/unsubscribe?token=abc")).toBe(true);
+    expect(authorize("/api/cron/reminders")).toBe(true);
   });
 
   test("the root redirects to the dashboard or to login", () => {

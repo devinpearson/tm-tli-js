@@ -40,6 +40,9 @@ model User {
   officerRole   String?
   termLabel     String?
   role          Role      @default(LEARNER)
+  /// Reminder emails about unfinished courses. Turned off from the profile or the one-click
+  /// unsubscribe link in each reminder. Sign-in and completion emails are always sent.
+  emailReminders Boolean  @default(true)
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
@@ -48,6 +51,7 @@ model User {
   courseProgress  CourseProgress[]
   lessonProgress  LessonProgress[]
   completions     CourseCompletion[]
+  auditEntries    AuditLog[] @relation("AuditActor")
 }
 
 model Account {
@@ -152,6 +156,8 @@ model CourseProgress {
   status             CourseProgressStatus @default(NOT_STARTED)
   lastLessonId       String?
   totalPlayedSeconds Int                  @default(0)
+  /// When a reminder about this unfinished course was last emailed; reminders are spaced out.
+  lastReminderAt     DateTime?
   completedAt        DateTime?
   createdAt          DateTime             @default(now())
   updatedAt          DateTime             @updatedAt
@@ -256,4 +262,24 @@ model TrainingRound {
   updatedAt DateTime @updatedAt
 
   @@index([startsOn])
+}
+
+/// Admin actions that change someone else's records, such as resetting a learner's progress or
+/// changing a role. Written by src/lib/audit.ts; kept when the actor's account is deleted.
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String?
+  /// The actor's name and email at the time, so the entry stays readable without the account.
+  actorName String
+  action    String
+  /// Who or what was affected, as ids plus a human-readable summary.
+  targetUserId String?
+  courseId     String?
+  summary      String
+  createdAt    DateTime @default(now())
+
+  actor User? @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([targetUserId])
 }

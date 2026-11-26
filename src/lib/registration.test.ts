@@ -75,6 +75,25 @@ describe("buildLinkEmail", () => {
   test("the link is escaped in the HTML", () => {
     expect(buildLinkEmail("sign-in", url, site).html).toContain("token=abc&amp;email=a%40b.c");
   });
+
+  test("links say they last 24 hours, never that they expire soon", () => {
+    for (const kind of ["sign-in", "finish-registration"] as const) {
+      const message = buildLinkEmail(kind, url, site);
+      expect(message.text).toContain("expires in 24 hours");
+      expect(message.html).toContain("expires in 24 hours");
+    }
+    for (const kind of [
+      "sign-in",
+      "finish-registration",
+      "member-number-taken",
+      "no-account",
+    ] as const) {
+      const message = buildLinkEmail(kind, url, site);
+      expect(`${message.text}${message.html}`.toLowerCase()).not.toContain("soon");
+      expect(message.html).toContain("TLI Training");
+      expect(message.text).toContain(message.subject);
+    }
+  });
 });
 
 describe("isRegistrationBlock", () => {

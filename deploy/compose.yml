@@ -1,9 +1,10 @@
 # TLI (Toastmasters Leadership Institute LMS) on the server, in ~/stacks/tli. See deploy/README.md.
 #
 # The Ansible playbook (ansible/hetzner playbooks/configure-tli.yml) writes secrets.env
-# (POSTGRES_PASSWORD, AUTH_SECRET, ADMIN_EMAILS, EMAIL_SERVER, EMAIL_FROM), which never leaves the
-# server. The GitHub workflow copies this file and writes IMAGE_TAG and APP_PORT to the .env beside
-# it on every deploy.
+# (POSTGRES_PASSWORD, AUTH_SECRET, ADMIN_EMAILS, EMAIL_SERVER, EMAIL_FROM, CRON_SECRET), which never
+# leaves the server. The host's cron calls POST /api/cron/reminders daily with CRON_SECRET. The
+# GitHub workflow copies this file and writes IMAGE_TAG and APP_PORT to the .env beside it on
+# every deploy.
 name: tli
 
 services:
@@ -39,6 +40,7 @@ services:
       POSTGRES_HOST: db
       POSTGRES_DB: tli
       POSTGRES_USER: tli
+      # Public URL: Auth.js and every link in emails (reminders, certificates, unsubscribe).
       AUTH_URL: ${AUTH_URL:-https://tli.devinpearson.me}
       # Toastmasters reports API used to look clubs up at registration and on the profile
       # (src/lib/clubs.ts). Outbound HTTPS; if it's unreachable, typed club numbers are accepted.

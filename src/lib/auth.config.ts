@@ -14,7 +14,9 @@ export const authConfig = {
       const isAuthRoute = pathname.startsWith("/login") || pathname.startsWith("/register");
       // Anyone may check a certificate code (src/app/verify).
       const isVerifyRoute = pathname === "/verify" || pathname.startsWith("/verify/");
-      const isPublicRoute = pathname === "/" || isAuthRoute || isVerifyRoute;
+      // One-click unsubscribe from reminder emails works without signing in (signed token).
+      const isUnsubscribeRoute = pathname === "/unsubscribe";
+      const isPublicRoute = pathname === "/" || isAuthRoute || isVerifyRoute || isUnsubscribeRoute;
       const isAdminRoute = pathname.startsWith("/admin");
       const isApiRoute = pathname.startsWith("/api/");
       const isAdminApiRoute = pathname.startsWith("/api/admin");
@@ -25,7 +27,10 @@ export const authConfig = {
       // Club search is used on the register page, before there is a session.
       const isClubsApi = pathname === "/api/clubs" || pathname.startsWith("/api/clubs/");
 
-      if (isApiAuthRoute || isRegisterApi || isHealthApi || isClubsApi) {
+      // Scheduled jobs called by the server's cron; they check CRON_SECRET themselves.
+      const isCronApi = pathname.startsWith("/api/cron/");
+
+      if (isApiAuthRoute || isRegisterApi || isHealthApi || isClubsApi || isCronApi) {
         return true;
       }
 

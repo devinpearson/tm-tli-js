@@ -343,11 +343,10 @@ export function summarizeClubs(rows: ClubRow[]) {
  * One CSV cell: quoted, with quotes doubled, and a leading ' on values a spreadsheet would read
  * as a formula (starting with = + - @, or a tab or carriage return).
  */
-export function csvCell(value: string | number | null | undefined): string {
-  let text = value == null ? "" : String(value);
-  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
-  return `"${text.replace(/"/g, '""')}"`;
-}
+// One escaper for every CSV export: quoting and spreadsheet-formula neutralising.
+export { csvCell } from "@/lib/csv";
+
+import { csvCell } from "@/lib/csv";
 
 function personLabel(person: TrainedPerson, withRole = false): string {
   const role = withRole && person.officerRole?.trim() ? ` (${person.officerRole.trim()})` : "";

@@ -9,6 +9,7 @@ import {
   requireAdmin,
   roleChangeBlock,
 } from "@/lib/admin";
+import { AUDIT_ACTIONS, findActor, recordAudit, roleChangeSummary } from "@/lib/audit";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
@@ -89,17 +90,31 @@ export async function PATCH(request: Request) {
         );
         if (block) return { status: 409 as const, block };
 
+        const actor = await findActor(tx, admin.id);
+        if (!actor) return { status: 403 as const };
+
         const user = await tx.user.update({
           where: { id: userId },
           data: { role },
           select: userSelect,
         });
+        if (target.role !== role) {
+          await recordAudit(tx, {
+            actor,
+            action: AUDIT_ACTIONS.userRole,
+            targetUserId: target.id,
+            summary: roleChangeSummary({ user: target, from: target.role, to: role }),
+          });
+        }
         const newAdminCount = await tx.user.count({ where: { role: "ADMIN" } });
         return { status: 200 as const, user, adminCount: newAdminCount };
       },
       { isolationLevel: "Serializable" },
     );
 
+    if (result.status === 403) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
     if (result.status === 404) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }

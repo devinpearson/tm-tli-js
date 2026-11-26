@@ -2,10 +2,10 @@ import type { Adapter, AdapterUser } from "@auth/core/adapters";
 import { PrismaAdapter } from "@auth/prisma-adapter";
 import NextAuth from "next-auth";
 import type { EmailConfig } from "next-auth/providers/email";
-import nodemailer from "nodemailer";
 
 import { isAdminEmail } from "@/lib/admin";
 import { authConfig } from "@/lib/auth.config";
+import { EMAIL_FROM, sendEmail } from "@/lib/email";
 import { prisma } from "@/lib/prisma";
 import {
   buildLinkEmail,
@@ -15,8 +15,6 @@ import {
   linkUseBlock,
   PENDING_REGISTRATION_TTL_MS,
 } from "@/lib/registration";
-
-const EMAIL_FROM = process.env.EMAIL_FROM ?? "TLI Training <noreply@tli.local>";
 
 /** What the database says about an email address; see src/lib/registration.ts. */
 async function getEmailAccountState(email: string): Promise<EmailAccountState> {
@@ -54,16 +52,8 @@ const emailProvider: EmailConfig = {
     const kind = linkEmailKind(await getEmailAccountState(email), new Date());
     const siteUrl = process.env.AUTH_URL ?? new URL(url).origin;
     const message = buildLinkEmail(kind, url, siteUrl);
-
-    if (!process.env.EMAIL_SERVER) {
-      console.log(
-        `\n[TLI] Email to ${identifier} (${kind}): ${message.subject}\n${message.text}\n`,
-      );
-      return;
-    }
-
-    const transport = nodemailer.createTransport(process.env.EMAIL_SERVER);
-    await transport.sendMail({ to: identifier, from: EMAIL_FROM, ...message });
+    // Without EMAIL_SERVER (development) this prints the email, link included, to the log.
+    await sendEmail({ to: identifier, ...message });
   },
 };
 

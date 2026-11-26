@@ -3,6 +3,7 @@ import {
   BookOpen,
   Building2,
   CalendarRange,
+  History,
   LayoutDashboard,
   Users,
 } from "lucide-react";
@@ -17,6 +18,7 @@ const links = [
   { href: "/admin/reports", label: "Reports", icon: BarChart3 },
   { href: "/admin/clubs", label: "Clubs", icon: Building2 },
   { href: "/admin/rounds", label: "Training rounds", icon: CalendarRange },
+  { href: "/admin/audit", label: "Audit log", icon: History },
 ];
 
 export function AdminShell({
@@ -63,7 +65,9 @@ export function AdminShell({
             );
           })}
         </nav>
-        <main>{children}</main>
+        {/* min-w-0: a grid column defaults to its content's width, so a wide table would push the
+            whole page past the screen instead of scrolling inside its own container. */}
+        <main className="min-w-0">{children}</main>
       </div>
     </div>
   );

@@ -103,6 +103,7 @@ function courseProgress(overrides: Partial<CourseProgress> = {}): CourseProgress
     status: "IN_PROGRESS",
     lastLessonId: null,
     totalPlayedSeconds: 0,
+    lastReminderAt: null,
     completedAt: null,
     createdAt: now,
     updatedAt: now,

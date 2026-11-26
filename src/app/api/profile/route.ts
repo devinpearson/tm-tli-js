@@ -14,6 +14,8 @@ const profileSchema = z.object({
   district: z.string().max(10).optional(),
   officerRole: z.string().optional(),
   termLabel: z.string().optional(),
+  // Reminder emails about unfinished courses (src/lib/reminders.ts). Left as it is when absent.
+  emailReminders: z.boolean().optional(),
 });
 
 function profileJson(user: User) {
@@ -28,6 +30,7 @@ function profileJson(user: User) {
     area: user.area ?? "",
     officerRole: user.officerRole ?? "",
     termLabel: user.termLabel ?? "",
+    emailReminders: user.emailReminders,
     role: user.role,
   };
 }
@@ -85,6 +88,7 @@ export async function PATCH(request: Request) {
         ...club.fields,
         officerRole: data.officerRole || null,
         termLabel: data.termLabel || null,
+        ...(data.emailReminders === undefined ? {} : { emailReminders: data.emailReminders }),
       },
     });
 

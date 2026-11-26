@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { requireAdmin } from "@/lib/admin";
 import { auth } from "@/lib/auth";
+import { CSV_BOM, CSV_LINE_END, csvFilename } from "@/lib/csv";
 import { clubReportCsv, filterClubs, loadClubReport, summarizeClubs } from "@/lib/training-rounds";
 
 /** The Clubs report as JSON, or as CSV with `format=csv`. Filters: round, district, division, area. */
@@ -26,9 +27,8 @@ export async function GET(request: Request) {
   });
 
   if (searchParams.get("format") === "csv") {
-    const filename = `tli-clubs-${round.name.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "") || "round"}.csv`;
-    // A byte order mark so Excel reads the names as UTF-8.
-    return new NextResponse(`﻿${clubReportCsv(rows, round.name)}\r\n`, {
+    const filename = csvFilename("tli-clubs", round.name);
+    return new NextResponse(`${CSV_BOM}${clubReportCsv(rows, round.name)}${CSV_LINE_END}`, {
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
         "Content-Disposition": `attachment; filename="${filename}"`,

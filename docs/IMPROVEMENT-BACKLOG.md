@@ -94,7 +94,8 @@ the items listed here.**
 
 **Status, 26 November 2026: 2.1, 2.2, 2.3 and 2.5 are done and were checked together in the
 browser (choose a club, complete an officer-training course, see it on the Clubs report, view and
-download the certificate, verify it signed out, retake it for a new round). 2.4 and 2.6 are next.**
+download the certificate, verify it signed out, retake it for a new round). 2.4 and 2.6 followed
+and are done too: wave 2 is complete.**
 Foundation shared by all of them: `CourseCompletion` (one row per completion, with a snapshot of
 the learner's club and role) written by `completeCourse` in `src/lib/completions.ts`, and
 `TrainingRound`. Notes:
@@ -105,6 +106,15 @@ the learner's club and role) written by `completeCourse` in `src/lib/completions
   saves their profile; nothing re-checks them on its own.
 - 2.3: the PDF uses standard fonts, so accents in names are simplified in the PDF (the web page
   shows them exactly). Make sure `AUTH_URL` is the public URL, because verify links use it.
+- 2.4: the progress report lists one row per learner per course, computed in SQL (tests prove it
+  matches `computeCoursePercent`), paginated, with a streamed CSV. Resets and role changes write
+  to the audit log at `/admin/audit`. Learners who never opened a course no longer appear.
+- 2.6: emails share one sender and template (`src/lib/email.ts`, `src/lib/email-templates.ts`).
+  Completion emails go out after the transaction commits. Reminders run from
+  `POST /api/cron/reminders` with `CRON_SECRET` (a host cron line is in `deploy/README.md`) and
+  carry one-click unsubscribe links. Still needed on the server: `CRON_SECRET` in `secrets.env`,
+  the cron line, and `EMAIL_SERVER`; without it every email, sign-in links included, is only
+  written to the container log.
 
 ### 2.1 Training rounds and the club-officer report (L) — done
 
@@ -134,7 +144,7 @@ the learner's club and role) written by `completeCourse` in `src/lib/completions
   public `/verify/<code>` page. Every mainstream LMS has this.
 - **Schema change** (certificate code on `CourseProgress`).
 
-### 2.4 Reports that scale and say more (M)
+### 2.4 Reports that scale and say more (M) — done
 
 - **Problem:** `getReportData` in `src/lib/queries.ts` loads every user with all their lesson
   progress; without a course filter it reports an arbitrary first course; CSV cells aren't
@@ -148,7 +158,7 @@ the learner's club and role) written by `completeCourse` in `src/lib/completions
 - **Do:** on `/admin`, show enrolled, in progress and completed per course, completions over
   time, and drop-off per lesson (where learners stop). Use the `dataviz` skill for the charts.
 
-### 2.6 Reminder and completion emails (M)
+### 2.6 Reminder and completion emails (M) — done
 
 - **Problem:** the only email is the sign-in link, sent as plain unbranded HTML that says the link
   "expires soon" (it's 24 hours).

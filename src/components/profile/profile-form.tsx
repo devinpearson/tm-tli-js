@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { ClubPicker, type PickedClub } from "@/components/clubs/club-picker";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -28,6 +29,7 @@ type Profile = {
   area: string;
   officerRole: string;
   termLabel: string;
+  emailReminders: boolean;
   role: string;
 };
 
@@ -84,6 +86,7 @@ export function ProfileForm() {
         name: profile.name,
         officerRole: profile.officerRole,
         termLabel: profile.termLabel,
+        emailReminders: profile.emailReminders,
         // The server looks the club up and fills in its name, district, division and area.
         clubNumber: club?.clubNumber ?? "",
         // With no club, a district saved without one is kept; clearing a club clears its district.
@@ -176,6 +179,26 @@ export function ProfileForm() {
                 value={profile.termLabel}
                 onChange={(event) => setProfile({ ...profile, termLabel: event.target.value })}
               />
+            </div>
+            <div className="space-y-1">
+              <div className="flex items-start gap-3">
+                <Checkbox
+                  id="emailReminders"
+                  checked={profile.emailReminders}
+                  onCheckedChange={(value) =>
+                    setProfile({ ...profile, emailReminders: value === true })
+                  }
+                  aria-describedby="emailReminders-hint"
+                  className="mt-1"
+                />
+                <Label htmlFor="emailReminders" className="text-sm leading-6">
+                  Reminder emails
+                </Label>
+              </div>
+              <p id="emailReminders-hint" className="pl-7 text-sm text-muted-foreground">
+                An occasional email when you&apos;ve started a course but not finished it. Sign-in
+                emails and certificates are always sent.
+              </p>
             </div>
             {message ? <p className="text-sm text-primary">{message}</p> : null}
             {error ? <p className="text-sm text-destructive">{error}</p> : null}

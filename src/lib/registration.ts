@@ -8,6 +8,8 @@
  * the owner of the address can read.
  */
 
+import { EMAIL_BRAND, type EmailLink, renderEmail } from "@/lib/email-templates";
+
 /** How long a pending registration stays usable. Matches the sign-in link's lifetime. */
 export const PENDING_REGISTRATION_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -68,12 +70,16 @@ export function isRegistrationBlock(value: string | null | undefined): value is 
 
 type LinkEmail = { subject: string; text: string; html: string };
 
+const LINK_EMAIL_FOOTER = [
+  `You're getting this email because someone entered this address on the ${EMAIL_BRAND} sign-in or registration page.`,
+];
+
 /**
  * The email for each kind. `url` is the sign-in link from Auth.js (unused for kinds that must not
  * sign anyone in); `siteUrl` is the app's origin. No user-entered text goes into these emails.
  */
 export function buildLinkEmail(kind: LinkEmailKind, url: string, siteUrl: string): LinkEmail {
-  const registerUrl = `${siteUrl}/register`;
+  const registerUrl = `${siteUrl.replace(/\/+$/, "")}/register`;
   const expiry = "The link works once and expires in 24 hours.";
   const ignore = "If you didn't ask for this, you can ignore this email.";
 
@@ -81,18 +87,18 @@ export function buildLinkEmail(kind: LinkEmailKind, url: string, siteUrl: string
     case "sign-in":
       return email(
         "Sign in to TLI Training",
-        ["Use the link below to sign in to TLI Training.", expiry, ignore],
+        ["Use the link below to sign in to TLI Training."],
         { label: "Sign in", href: url },
+        [expiry, ignore],
       );
     case "finish-registration":
       return email(
         "Confirm your TLI Training account",
         [
           "Use the link below to confirm your email address and finish creating your TLI Training account.",
-          expiry,
-          "If you didn't register, ignore this email and no account will be created.",
         ],
         { label: "Confirm and sign in", href: url },
+        [expiry, "If you didn't register, ignore this email and no account will be created."],
       );
     case "member-number-taken":
       return email(
@@ -103,46 +109,28 @@ export function buildLinkEmail(kind: LinkEmailKind, url: string, siteUrl: string
           ignore,
         ],
         null,
+        [],
       );
     case "no-account":
       return email(
         "Signing in to TLI Training",
         [
           "Someone asked to sign in to TLI Training with this email address, but there's no account for it yet. To create one, register using the link below.",
-          ignore,
         ],
         { label: "Register", href: registerUrl },
+        [ignore],
       );
   }
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
 }
 
 function email(
   subject: string,
   paragraphs: string[],
-  action: { label: string; href: string } | null,
+  button: EmailLink | null,
+  after: string[],
 ): LinkEmail {
-  const text = [
+  return {
     subject,
-    "",
-    ...paragraphs.flatMap((p, i) => (i === 0 && action ? [p, "", action.href, ""] : [p, ""])),
-  ]
-    .join("\n")
-    .trim();
-  const html = [
-    ...paragraphs.map((p, i) => {
-      const paragraph = `<p>${escapeHtml(p)}</p>`;
-      return i === 0 && action
-        ? `${paragraph}<p><a href="${escapeHtml(action.href)}">${escapeHtml(action.label)}</a></p>`
-        : paragraph;
-    }),
-  ].join("");
-  return { subject, text, html };
+    ...renderEmail({ heading: subject, paragraphs, button, after, footer: LINK_EMAIL_FOOTER }),
+  };
 }
