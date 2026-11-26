@@ -42,13 +42,17 @@ services:
       POSTGRES_USER: tli
       # Public URL: Auth.js and every link in emails (reminders, certificates, unsubscribe).
       AUTH_URL: ${AUTH_URL:-https://tli.devinpearson.me}
-      # Toastmasters reports API used to look clubs up at registration and on the profile
-      # (src/lib/clubs.ts). Outbound HTTPS; if it's unreachable, typed club numbers are accepted.
-      TM_API_URL: ${TM_API_URL:-https://tm-api.devinpearson.me}
-      # Which training round a completion falls in is decided by its date in this time zone.
-      TLI_TIME_ZONE: ${TLI_TIME_ZONE:-UTC}
+    # Secrets, then plain settings; both written by Ansible (playbooks/configure-tli.yml) and left
+    # alone by deploys. Settings that aren't set fall back to the app's defaults:
+    #   TLI_TIME_ZONE        which training round a completion falls in (default UTC)
+    #   TM_API_URL           Toastmasters reports API for club lookups (default tm-api.devinpearson.me)
+    #   LEGAL_CONTACT_EMAIL  contact shown on the Terms and Privacy pages
+    #   LOG_LEVEL            debug, info, warn or error (default info); see README "Logs"
+    # Keep them out of `environment:` above: values there override these files.
     env_file:
       - secrets.env
+      - path: app.env
+        required: false
     read_only: true
     tmpfs:
       - /tmp

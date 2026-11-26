@@ -9,24 +9,28 @@ the database.
 
 ## Who sets up what
 
-- **Ansible** (`~/projects/ansible/hetzner`, `playbooks/configure-tli.yml`, to be written from
-  `configure-tm-contest.yml`): the stack folder, `secrets.env` (mode 600, never leaves the
-  server), nginx and the TLS certificate, and `tli_upstream_port: 8095`.
-  `secrets.env` holds:
-  - `POSTGRES_PASSWORD`: URL-safe (alphanumeric); the app builds `DATABASE_URL` from it.
-  - `AUTH_SECRET`: `openssl rand -base64 32`.
+- **Ansible** (`~/projects/ansible/hetzner`, `playbooks/configure-tli.yml`): the stack folder,
+  `secrets.env` and `app.env`, nginx with TLS (including large upload bodies), the daily
+  reminder timer (`tli-reminders.timer`), and, with `vault_github_token`, the stack itself.
+  `secrets.env` (mode 600, never leaves the server) holds:
+  - `POSTGRES_PASSWORD`: URL-safe (hex); the app builds `DATABASE_URL` from it.
+  - `AUTH_SECRET`: generated once and kept.
   - `ADMIN_EMAILS`: comma-separated emails that become admins when they register or sign in.
   - `EMAIL_SERVER`, `EMAIL_FROM`: SMTP for all email (sign-in links, completion certificates,
-    reminders). Without them every email, sign-in links included, only goes to the container log.
-  - `CRON_SECRET`: `openssl rand -hex 32`. The bearer secret for scheduled jobs (below); while it
-    is unset `/api/cron/*` answers `503` and no reminders are sent.
+    reminders). Without them no email is delivered and the log only says so (subject, no address
+    or link). To sign the first admin in before SMTP exists, set `EMAIL_LOG_BODIES=true` in
+    `app.env`, restart, take the link from `docker logs tli`, then remove it and restart again.
+  - `CRON_SECRET`: the bearer secret for scheduled jobs (below); while it is unset
+    `/api/cron/*` answers `503` and no reminders are sent.
 
-  `compose.yml` also sets `TM_API_URL`, the Toastmasters reports API that registration and the
-  profile use to look clubs up (default `https://tm-api.devinpearson.me`; override it in the
-  stack's `.env`). The app needs outbound HTTPS to it. When it can't be reached, club search
-  falls back to typing the club number, which is saved as typed without a name, division or area.
-  It also sets `TLI_TIME_ZONE` (default `UTC`): the IANA time zone that decides which training
-  round a completion falls in. Set it to the district's, for example `Africa/Johannesburg`.
+  `app.env` holds plain settings (optional; the app has defaults). Values set in compose's
+  `environment:` would override it, so these stay out of compose:
+  - `TLI_TIME_ZONE` (default `UTC`): the IANA time zone that decides which training round a
+    completion falls in. Set it to the district's, for example `Africa/Johannesburg`.
+  - `TM_API_URL` (default `https://tm-api.devinpearson.me`): the Toastmasters reports API used to
+    look clubs up. The app needs outbound HTTPS to it; when it can't be reached, club search falls
+    back to typing the club number, saved without a name, division or area.
+  - `LEGAL_CONTACT_EMAIL`: the contact shown on the Terms of Use and Privacy pages.
 - **Every push to `main`** ([../.github/workflows/deploy.yml](../.github/workflows/deploy.yml)):
   `bun run ci` (type-check, Biome, unit tests), build the image, run
   [../scripts/docker-smoke-test.sh](../scripts/docker-smoke-test.sh) against a throwaway
@@ -158,6 +162,38 @@ by a crash can be deleted (`docker compose exec app sh -c 'rm -f /app/uploads/.*
 docker build -t tli:local .
 bash scripts/docker-smoke-test.sh tli:local
 ```
+
+## Logs
+
+The app writes one JSON object per line to the container's stdout (debug, info) and stderr
+(warn, error), through [../src/lib/logger.ts](../src/lib/logger.ts). Docker keeps them and the
+server's promtail ships them to Loki with the other containers' logs:
+
+```json
+{"time":"2026-11-26T08:00:01.412Z","level":"info","msg":"Reminder run finished","route":"/api/cron/reminders","method":"POST","learners":12,"sent":12,"failed":0,"skipped":0,"more":false,"durationMs":412}
+{"time":"2026-11-26T08:03:12.020Z","level":"error","msg":"Unhandled server error","route":"/courses/[slug]","routeType":"render","method":"GET","path":"/courses/club-officer-training","digest":"2817364521","error":{"name":"Error","message":"…","stack":"…"}}
+```
+
+Always `time`, `level` and `msg`; then context such as `route`, `method`, `userId`,
+`courseId`, `durationMs`, `digest` and `error` (`name`, `message`, `stack`). Ids only: values
+under keys such as `password`, `token`, `secret`, `authorization`, `cookie` and `email` are
+`[redacted]`, and so are email addresses, bearer tokens, `user:pass@` in URLs and query values
+like `token=` and `email=` in any text, so sign-in links never appear in these lines.
+
+- `LOG_LEVEL` (`debug`, `info`, `warn`, `error`; default `info` in production) goes in `app.env`.
+  `LOG_FORMAT=pretty` gives the readable development lines instead of JSON.
+- Info events: completions recorded, quiz attempts, reminder runs (counts), uploads stored,
+  refused and deleted, accounts created and deleted, data exports, sign-in emails sent. Route
+  failures are logged at error with the route and the error.
+- **Finding a digest:** the error pages show "Reference for support: 2817364521". Every
+  unhandled server error is logged by `onRequestError` ([../src/instrumentation.ts](../src/instrumentation.ts))
+  with that digest. In Grafana: `{container="tli"} |= "2817364521"` (or
+  `{container="tli"} | json | level="error"` for all errors; use the label your promtail config
+  gives the container). On the server: `docker logs tli 2>&1 | grep 2817364521`.
+- Without `EMAIL_SERVER`, [../src/lib/email.ts](../src/lib/email.ts) logs `Email not sent:
+  EMAIL_SERVER is not set` with the subject only. Whole emails (address and working sign-in link,
+  as plain text) are printed only in development, or in production with `EMAIL_LOG_BODIES=true`,
+  which is for getting the first admin in and should not be left on.
 
 ## On the server
 

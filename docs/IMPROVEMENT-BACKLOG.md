@@ -245,7 +245,25 @@ the learner's club and role) written by `completeCourse` in `src/lib/completions
 
 ## Wave 4: the learner's experience
 
-### 4.1 Landing page, terms and privacy (M)
+**Status, 26 November 2026: wave 4 is complete.** Before launch the district must review the
+draft Terms of Use and Privacy notice (`src/app/terms`, `src/app/privacy`): they carry a visible
+draft note and "[District to confirm: …]" markers; set `LEGAL_IS_DRAFT = false` in
+`src/lib/legal.ts` when done. Notes:
+
+- 4.1: landing page, Terms and Privacy, footer everywhere, consent recorded at registration
+  (`TERMS_VERSION`), "Download my data" and "Delete my account" on the profile. Existing users
+  aren't yet asked to accept a new terms version (`hasAcceptedCurrentTerms` exists for that).
+- 4.2: loading skeletons, error pages with a support reference (the digest, findable in the
+  logs) and section not-found pages. A missing course answers HTTP 200 with the not-found page,
+  because the section's loading state starts the stream before `notFound()` runs.
+- 4.3: the course page lists what's left in plain words; lesson pages update in place when a
+  lesson completes. Attesting reloads the page (a soft refresh was unreliable under load).
+- 4.4: captions (WebVTT uploads) for MP4 lessons, transcripts, accessibility fixes, axe checks in
+  the end-to-end tests (no known violations) and a Lighthouse gate in the deploy workflow.
+  Not done: a full manual WCAG 2.2 pass (focus order in the mobile sheet, target sizes).
+- 4.5: installable (manifest, icons), dark mode following the system with a toggle.
+
+### 4.1 Landing page, terms and privacy (M) — done
 
 - **Problem:** `/` redirects straight to the login form; there's no page saying what this is, and
   no privacy notice although the app stores names, emails and member numbers (POPIA and GDPR).
@@ -254,14 +272,14 @@ the learner's club and role) written by `completeCourse` in `src/lib/completions
   "delete my account" on the profile.
 - **Conflicts:** `auth.config.ts` (public routes) with 1.4.
 
-### 4.2 Loading, error and not-found states (S)
+### 4.2 Loading, error and not-found states (S) — done
 
 - **Problem:** there are no `loading.tsx`, `error.tsx` or `not-found.tsx` files, so slow pages
   show nothing and failures show the framework default.
 - **Do:** add them for the learner and admin sections (read the Next.js 16 docs in
   `node_modules/next/dist/docs/` first, as AGENTS.md requires).
 
-### 4.3 Tell the learner what's left (S)
+### 4.3 Tell the learner what's left (S) — done
 
 - **Problem:** `evaluateCourseCompletion` already produces the reasons a course isn't complete,
   but the course page only shows a percentage. The lesson page also doesn't refresh when a video
@@ -269,21 +287,35 @@ the learner's club and role) written by `completeCourse` in `src/lib/completions
 - **Do:** show the outstanding requirements on the course page, and refresh the lesson page's
   server data when a lesson completes (the players already accept `onProgressUpdate`).
 
-### 4.4 Accessibility and captions pass (M)
+### 4.4 Accessibility and captions pass (M) — done
 
 - **Do:** audit with Lighthouse and a screen reader against WCAG 2.2 AA; add caption tracks
   (`.vtt`) for MP4 lessons and a transcript field per lesson; check focus order in the mobile
   lesson sheet. Add a Lighthouse gate to the deploy workflow as robertrules has
   (`scripts/lighthouse.sh`, `lighthouserc.json`).
 
-### 4.5 Installable, with dark mode (S)
+### 4.5 Installable, with dark mode (S) — done
 
 - **Do:** web app manifest and icons so it installs on a phone, and a dark theme (the shadcn
   tokens are already in `globals.css`).
 
 ## Wave 5: engineering safety net
 
-**Status, 26 November 2026: 5.1 and 5.3 are done.** `bun run test:db` runs 48 route tests against
+**Status, 26 November 2026: wave 5 is done in this repo; 5.4 is written but not run.**
+
+- 5.2: Playwright (`bun run test:e2e`, `e2e/`): the learner, admin and access journeys plus axe
+  checks, against a production build on :3100 with its own database (`tli_e2e`) and an email
+  outbox. Runs on pull requests in `quality.yml`.
+- 5.4: `playbooks/configure-tli.yml` on branch `feat/configure-tli` of the ansible repo (worktree
+  `~/projects/ansible/hetzner-configure-tli`): secrets, `app.env`, nginx with TLS and large
+  uploads, the reminder timer and monitoring. Still to do by the owner: create
+  `vault_tli.yml` (admins, SMTP), add `/var/lib/docker/volumes/tli_uploads/_data` to
+  `db_backup_paths` in `configure-db-backups.yml`, and run the playbooks.
+- 5.5: JSON logs with redaction (`src/lib/logger.ts`), `onRequestError` in
+  `src/instrumentation.ts`, and production never logs whole emails unless
+  `EMAIL_LOG_BODIES=true`.
+
+Earlier: 5.1 and 5.3. `bun run test:db` runs 48 route tests against
 a separate PostgreSQL database (`tests/db/`); `quality.yml` runs `ci` and the database tests on
 pull requests, and the deploy workflow's check job runs them too (neither workflow has run on
 GitHub yet: the repo has no remote). Not yet covered by database tests: Auth.js account creation,
@@ -297,7 +329,7 @@ profile, club search, the reminder cron, rounds and clubs admin, and the course 
   service container in `.github/workflows/deploy.yml`, as tm-contest does with
   `TEST_DATABASE_URL`).
 
-### 5.2 End-to-end tests of the main journeys (M)
+### 5.2 End-to-end tests of the main journeys (M) — done
 
 - **Do:** Playwright, as in tm-contest (`playwright.config.ts`, `e2e/`): register, sign in with
   the logged magic link, watch a local lesson to completion, attest, and see the completion in
@@ -308,17 +340,22 @@ profile, club search, the reminder cron, rounds and clubs admin, and the course 
 - **Problem:** `bun run ci` only runs on pushes to `main`, as part of the deploy.
 - **Do:** a `quality.yml` workflow for pull requests, as tm-scrapper and reports have.
 
-### 5.4 Server setup and backups (M)
+### 5.4 Server setup and backups (M) — written, not run
 
 - **Do:** write `playbooks/configure-tli.yml` in `~/projects/ansible/hetzner` from
   `configure-tm-contest.yml` (stack folder, `secrets.env`, nginx, TLS, port 8095, monitoring of
   the `tli` container), and add the database to `configure-db-backups.yml`.
 - **Outside this repo.** Needs the SMTP details for `EMAIL_SERVER` from the owner.
 
-### 5.5 Structured logs and error reporting (S)
+### 5.5 Structured logs and error reporting (S) — done
 
 - **Do:** one logger with request context in place of scattered `console.error`, and a clear log
   line when a magic link can't be sent.
+- **Done:** `src/lib/logger.ts` (JSON lines in production, redacted; `LOG_LEVEL`), used by the
+  route handlers and libraries; `src/instrumentation.ts` logs unhandled server errors with their
+  digest; sign-in email failures are logged without the address or link. Left: `src/lib/email.ts`
+  still prints whole emails with `console.log` when `EMAIL_SERVER` is unset (deploy/README.md,
+  "Logs").
 
 ## Suggested order
 

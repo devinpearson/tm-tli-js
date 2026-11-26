@@ -1,5 +1,5 @@
 /**
- * Uploaded files: lesson videos and module or lesson downloads that admins upload from the course
+ * Uploaded files: lesson videos, their WebVTT captions, and module or lesson downloads that admins upload from the course
  * editor. The bytes live on the uploads volume (UPLOADS_DIR, read in
  * src/app/api/admin/uploads/storage.ts) under a random `storedName`; the app serves them to
  * signed-in users at `/uploads/<storedName>` (src/app/uploads/[name]/route.ts), which is what the
@@ -9,10 +9,13 @@
  * It has no Node or Prisma imports, so the editor's client components can use it too.
  */
 
-export type UploadKind = "video" | "document" | "image";
+export type UploadKind = "video" | "captions" | "document" | "image";
 
-/** What an upload is for: the video field takes only videos, download fields everything else. */
-export type UploadPurpose = "video" | "file";
+/**
+ * What an upload is for: the video field takes only videos, the captions field only WebVTT files,
+ * download fields documents and images.
+ */
+export type UploadPurpose = "video" | "captions" | "file";
 
 export type UploadType = {
   extension: string;
@@ -32,6 +35,13 @@ export const UPLOAD_TYPES: Record<string, UploadType> = {
     kind: "video",
     maxBytes: 500 * MB,
     label: "MP4 video",
+  },
+  vtt: {
+    extension: "vtt",
+    contentType: "text/vtt; charset=utf-8",
+    kind: "captions",
+    maxBytes: 1 * MB,
+    label: "WebVTT captions",
   },
   pdf: {
     extension: "pdf",
@@ -85,11 +95,12 @@ export const MAX_UPLOAD_BYTES = Math.max(
 /** The kinds each purpose accepts. */
 export const PURPOSE_KINDS: Record<UploadPurpose, UploadKind[]> = {
   video: ["video"],
+  captions: ["captions"],
   file: ["document", "image"],
 };
 
 export function parsePurpose(value: string | null | undefined): UploadPurpose | null {
-  return value === "video" || value === "file" ? value : null;
+  return value === "video" || value === "captions" || value === "file" ? value : null;
 }
 
 /** The largest upload a purpose accepts. */
@@ -103,11 +114,14 @@ export function maxBytesFor(purpose: UploadPurpose): number {
 
 /** The `accept` attribute of the file picker for a purpose (a hint only; the server sniffs). */
 export function acceptAttribute(purpose: UploadPurpose): string {
-  return Object.values(UPLOAD_TYPES)
-    .filter((type) => PURPOSE_KINDS[purpose].includes(type.kind))
-    .flatMap((type) => [`.${type.extension}`, type.contentType])
-    .concat(purpose === "file" ? [".jpeg"] : [])
-    .join(",");
+  return (
+    Object.values(UPLOAD_TYPES)
+      .filter((type) => PURPOSE_KINDS[purpose].includes(type.kind))
+      // A MIME type with parameters isn't valid in `accept`; "text/vtt" is.
+      .flatMap((type) => [`.${type.extension}`, type.contentType.split(";")[0]])
+      .concat(purpose === "file" ? [".jpeg"] : [])
+      .join(",")
+  );
 }
 
 /** "MP4 video (up to 500 MB)", for hints and refusals. */
@@ -160,6 +174,17 @@ function startsWith(bytes: Uint8Array, signature: number[]): boolean {
   return signature.every((byte, index) => bytes[index] === byte);
 }
 
+/**
+ * A WebVTT file starts with "WEBVTT" (after an optional UTF-8 byte order mark), then a space, a
+ * tab, a line break or the end of the file (the WebVTT spec's file signature).
+ */
+export function isWebVtt(bytes: Uint8Array): boolean {
+  const start = startsWith(bytes, [0xef, 0xbb, 0xbf]) ? 3 : 0;
+  if (ascii(bytes, start, start + 6) !== "WEBVTT") return false;
+  const next = bytes[start + 6];
+  return next === undefined || next === 0x20 || next === 0x09 || next === 0x0a || next === 0x0d;
+}
+
 function isMp4(bytes: Uint8Array): boolean {
   if (bytes.length < 12 || ascii(bytes, 4, 8) !== "ftyp") return false;
   const boxSize = ((bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3]) >>> 0;
@@ -185,6 +210,7 @@ export function extensionOf(fileName: string): string {
  */
 export function sniffUploadType(bytes: Uint8Array, originalName: string): UploadType | null {
   if (isMp4(bytes)) return UPLOAD_TYPES.mp4;
+  if (isWebVtt(bytes)) return UPLOAD_TYPES.vtt;
   if (startsWith(bytes, [0x25, 0x50, 0x44, 0x46, 0x2d])) return UPLOAD_TYPES.pdf; // %PDF-
   if (startsWith(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return UPLOAD_TYPES.png;
   if (startsWith(bytes, [0xff, 0xd8, 0xff])) return UPLOAD_TYPES.jpg;
@@ -205,6 +231,9 @@ export function unsupportedTypeMessage(purpose: UploadPurpose, bytes?: Uint8Arra
     ascii(bytes, 8, 12) === "qt  "
   ) {
     return "This is a QuickTime (.mov) file, which not every browser plays. Export it as MP4 (H.264) and upload that.";
+  }
+  if (purpose === "captions") {
+    return `That isn't a WebVTT captions file (it must start with "WEBVTT"). Allowed: ${allowedTypesText(purpose)}.`;
   }
   return `That file type can't be uploaded here. Allowed: ${allowedTypesText(purpose)}.`;
 }
@@ -264,7 +293,7 @@ export function cleanOriginalName(name: string | null | undefined): string {
   return cleaned || "file";
 }
 
-/** Content-Disposition: videos and images play inline, documents download. */
+/** Content-Disposition: videos, captions and images are shown inline, documents download. */
 export function contentDisposition(type: UploadType, originalName: string): string {
   const disposition = type.kind === "document" ? "attachment" : "inline";
   const name = cleanOriginalName(originalName);
@@ -370,6 +399,7 @@ export type UploadUse = {
 type LessonUrls = {
   title: string;
   videoUrl: string | null;
+  captionsUrl?: string | null;
   resourceUrl: string | null;
   module: { course: { id: string; title: string } };
 };
@@ -395,6 +425,7 @@ export function collectUploadUses(
   for (const lesson of lessons) {
     const course = lesson.module.course;
     add(lesson.videoUrl, course, `Lesson "${lesson.title}" video`);
+    add(lesson.captionsUrl ?? null, course, `Lesson "${lesson.title}" captions`);
     add(lesson.resourceUrl, course, `Lesson "${lesson.title}" link`);
   }
   for (const module of modules) {

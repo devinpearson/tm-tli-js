@@ -104,6 +104,28 @@ jobs:
       - name: Smoke test
         run: bash scripts/docker-smoke-test.sh "${{ env.IMAGE_NAME }}:${{ steps.tag.outputs.tag }}"
 
+      # Lighthouse against the built image (public pages only); blocks the deploy if a page drops
+      # below the lighthouserc.json thresholds: accessibility and best practices 100 everywhere,
+      # performance 90 on the login page. Uses the runner's Chrome and a pinned @lhci/cli.
+      - name: Set up Bun (for Lighthouse)
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Lighthouse
+        run: bash scripts/lighthouse.sh "${{ env.IMAGE_NAME }}:${{ steps.tag.outputs.tag }}"
+
+      - name: Upload Lighthouse reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lighthouse-${{ steps.tag.outputs.tag }}
+          path: .lighthouseci
+          # The folder name starts with a dot, which upload-artifact skips unless told otherwise.
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Push image
         run: |
           docker push "${{ env.IMAGE_NAME }}:${{ steps.tag.outputs.tag }}"

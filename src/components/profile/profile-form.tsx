@@ -155,12 +155,12 @@ export function ProfileForm() {
               <p className="text-sm text-muted-foreground">No club · District {profile.district}</p>
             ) : null}
             <div className="space-y-2">
-              <Label>Officer role</Label>
+              <Label htmlFor="officerRole">Officer role</Label>
               <Select
                 value={profile.officerRole}
                 onValueChange={(value) => setProfile({ ...profile, officerRole: value ?? "" })}
               >
-                <SelectTrigger className="w-full">
+                <SelectTrigger id="officerRole" className="w-full" aria-label="Officer role">
                   <SelectValue placeholder="Select role" />
                 </SelectTrigger>
                 <SelectContent>

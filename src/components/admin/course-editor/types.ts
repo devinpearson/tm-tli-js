@@ -27,6 +27,10 @@ export type LessonRecord = {
   vimeoId: string | null;
   youtubeId: string | null;
   videoUrl: string | null;
+  /** VIDEO lessons on this site's player: a WebVTT file, usually an upload. */
+  captionsUrl: string | null;
+  /** VIDEO lessons: the transcript in Markdown, shown under the player. */
+  transcript: string | null;
   durationSeconds: number;
   sortOrder: number;
   required: boolean;

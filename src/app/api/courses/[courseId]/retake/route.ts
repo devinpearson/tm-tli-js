@@ -2,6 +2,7 @@ import { CourseProgressStatus } from "@prisma/client";
 import { NextResponse } from "next/server";
 
 import { auth } from "@/lib/auth";
+import { logger } from "@/lib/logger";
 import { prisma } from "@/lib/prisma";
 import { getRetakeRound } from "@/lib/training-rounds";
 
@@ -55,9 +56,21 @@ export async function POST(
       }),
     ]);
 
+    logger.info("Course restarted for a new round", {
+      route: "/api/courses/[courseId]/retake",
+      userId,
+      courseId,
+      roundName,
+    });
     return NextResponse.json({ success: true, roundName });
   } catch (error) {
-    console.error("Retake error:", error);
+    logger.error("Restarting a course failed", {
+      route: "/api/courses/[courseId]/retake",
+      method: "POST",
+      userId,
+      courseId,
+      error,
+    });
     return NextResponse.json({ error: "Unable to restart the course." }, { status: 500 });
   }
 }

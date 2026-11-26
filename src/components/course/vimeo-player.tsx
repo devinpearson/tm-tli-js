@@ -1,7 +1,7 @@
 "use client";
 
 import Player from "@vimeo/player";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PlayerNotices } from "@/components/course/player-notices";
 import { useVideoProgress } from "@/components/course/use-video-progress";
 import { Progress } from "@/components/ui/progress";
@@ -15,6 +15,9 @@ type VimeoPlayerProps = {
   initialPlayedSeconds: number;
   initialMaxPosition: number;
   onProgressUpdate?: (percent: number) => void;
+  /** Whether the lesson (and the course) already counted as complete; see useVideoProgress. */
+  initialCompleted?: boolean;
+  initialCourseCompleted?: boolean;
   /** False in an admin preview of an unpublished course; see useVideoProgress. */
   trackProgress?: boolean;
 };
@@ -27,6 +30,8 @@ export function VimeoPlayer({
   initialPlayedSeconds,
   initialMaxPosition,
   onProgressUpdate,
+  initialCompleted = false,
+  initialCourseCompleted = false,
   trackProgress = true,
 }: VimeoPlayerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -39,14 +44,20 @@ export function VimeoPlayer({
     stopTicking,
     recordTimeupdate,
     saveProblem,
+    justCompleted,
   } = useVideoProgress({
     lessonId,
     durationSeconds,
     initialPlayedSeconds,
     initialMaxPosition,
     onProgressUpdate,
+    initialCompleted,
+    initialCourseCompleted,
     trackProgress,
   });
+  // Where playback starts, as first rendered: a refresh of the page's data (when the lesson is
+  // completed) mustn't re-create the player and jump back.
+  const [startAt] = useState(initialPosition);
 
   // maxPositionRef is a ref from useVideoProgress: read at seek time, never a reason to re-create the player.
   // biome-ignore lint/correctness/useExhaustiveDependencies: see above
@@ -66,8 +77,8 @@ export function VimeoPlayer({
     playerRef.current = player;
 
     player.ready().then(async () => {
-      if (initialPosition > 0) {
-        await player.setCurrentTime(initialPosition);
+      if (startAt > 0) {
+        await player.setCurrentTime(startAt);
       }
     });
 
@@ -123,7 +134,7 @@ export function VimeoPlayer({
       window.removeEventListener("pagehide", handlePageHide);
       player.destroy();
     };
-  }, [flushProgress, initialPosition, recordTimeupdate, startTicking, stopTicking, vimeoId]);
+  }, [flushProgress, recordTimeupdate, startAt, startTicking, stopTicking, vimeoId]);
 
   return (
     <div className="space-y-3">
@@ -135,9 +146,9 @@ export function VimeoPlayer({
           <span className="text-muted-foreground">Lesson progress</span>
           <span className="font-medium">{percent}%</span>
         </div>
-        <Progress value={percent} />
+        <Progress value={percent} aria-label="Lesson progress" />
       </div>
-      <PlayerNotices saveProblem={saveProblem} />
+      <PlayerNotices saveProblem={saveProblem} justCompleted={justCompleted} />
       <p className="text-sm text-muted-foreground">
         Enable captions in the Vimeo player menu if available.
       </p>

@@ -1,9 +1,12 @@
 import { NextResponse } from "next/server";
 
 import { resolveAppOrigin } from "@/lib/certificates";
+import { logger } from "@/lib/logger";
 import { checkCronAuthorization, sendDueReminders } from "@/lib/reminders";
 
 export const dynamic = "force-dynamic";
+
+const log = logger.child({ route: "/api/cron/reminders", method: "POST" });
 
 /**
  * Sends one batch of reminder emails (src/lib/reminders.ts). Called by the server's cron with
@@ -19,17 +22,19 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Scheduled jobs are disabled" }, { status: 503 });
   }
   if (access === "unauthorized") {
+    log.warn("Reminder run refused: bad or missing secret");
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   try {
     // Links in the emails use the public URL (AUTH_URL), not the 127.0.0.1 address cron calls.
     const origin = resolveAppOrigin(process.env.AUTH_URL, null, null);
+    const started = Date.now();
     const result = await sendDueReminders({ origin });
-    console.log(`[TLI] Reminder run: ${JSON.stringify(result)}`);
+    log.info("Reminder run finished", { ...result, durationMs: Date.now() - started });
     return NextResponse.json(result);
   } catch (error) {
-    console.error("[TLI] Reminder run failed:", error);
+    log.error("Reminder run failed", { error });
     return NextResponse.json({ error: "Reminder run failed" }, { status: 500 });
   }
 }

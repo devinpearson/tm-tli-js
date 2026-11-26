@@ -378,3 +378,139 @@ export function withoutReadingText<T extends CourseWithContent>(course: T): T {
     })),
   };
 }
+
+/**
+ * One thing a learner still has to do to complete a course, in their words. A lesson's item
+ * names the lesson (the course page links its title): `before` "title" `after`, e.g.
+ * Watch "Planning a successful term" (60% watched, need 90%). `text` is the whole sentence.
+ */
+export type OutstandingRequirement =
+  | {
+      kind: "lesson";
+      lesson: Pick<Lesson, "id" | "title" | "type">;
+      /** The course keeps this lesson closed until the ones before it are done. */
+      locked: boolean;
+      before: string;
+      after: string;
+      text: string;
+    }
+  | { kind: "watchTime" | "attestation"; text: string };
+
+function lessonRequirement(
+  lesson: Lesson,
+  progress: LessonProgress | undefined,
+  minWatchPercent: number,
+  locked: boolean,
+): OutstandingRequirement {
+  let before: string;
+  let after = "";
+  if (lesson.type === "READING") {
+    before = "Mark";
+    after = " as read";
+  } else if (lesson.type === "QUIZ") {
+    before = "Pass the quiz";
+    after = progress
+      ? ` (best ${progress.percentComplete}%, need ${lesson.passPercent}%)`
+      : ` (pass mark ${lesson.passPercent}%)`;
+  } else {
+    before = "Watch";
+    const percent = getLessonPercent(lesson, progress);
+    if (percent > 0) after = ` (${percent}% watched, need ${minWatchPercent}%)`;
+  }
+  return {
+    kind: "lesson",
+    lesson: { id: lesson.id, title: lesson.title, type: lesson.type },
+    locked,
+    before,
+    after,
+    text: `${before} "${lesson.title}"${after}`,
+  };
+}
+
+/** "12 minutes", "1 minute", "45 seconds". */
+function minutesText(seconds: number): string {
+  if (seconds < 60) return `${seconds} second${seconds === 1 ? "" : "s"}`;
+  const mins = Math.floor(seconds / 60);
+  return `${mins} minute${mins === 1 ? "" : "s"}`;
+}
+
+/**
+ * What stands between a learner and completing the course, in order: each required lesson not
+ * done yet, the total watch time when the course sets one, then the attestation. The same rules
+ * as evaluateCourseCompletion (which the routes use), worded for the course page. Empty once the
+ * course is completed: completed stays completed (see getLearnerCourseState).
+ */
+export function getOutstandingRequirements(
+  course: CourseWithContent,
+  lessonProgressMap: Map<string, LessonProgress>,
+  courseProgress:
+    | (Pick<CourseProgress, "totalPlayedSeconds" | "completedAt"> & {
+        attestation?: { id: string } | null;
+      })
+    | null
+    | undefined,
+): OutstandingRequirement[] {
+  if (courseProgress?.completedAt) return [];
+  const locked = getLockedLessonIds(course, lessonProgressMap);
+  const items: OutstandingRequirement[] = flattenLessons(course)
+    .filter(
+      (lesson) =>
+        lesson.required &&
+        !isLessonComplete(lesson, lessonProgressMap.get(lesson.id), course.minWatchPercent),
+    )
+    .map((lesson) =>
+      lessonRequirement(
+        lesson,
+        lessonProgressMap.get(lesson.id),
+        course.minWatchPercent,
+        locked.has(lesson.id),
+      ),
+    );
+
+  const played = courseProgress?.totalPlayedSeconds ?? 0;
+  if (course.minTotalPlayedSeconds && played < course.minTotalPlayedSeconds) {
+    items.push({
+      kind: "watchTime",
+      text: `Watch at least ${minutesText(course.minTotalPlayedSeconds)} of video in total (${minutesText(played)} so far)`,
+    });
+  }
+
+  if (course.requireAttestation && !courseProgress?.attestation) {
+    items.push({
+      kind: "attestation",
+      text:
+        items.length > 0
+          ? "Confirm the attestation, once everything above is done"
+          : "Confirm the attestation",
+    });
+  }
+  return items;
+}
+
+/**
+ * The dashboard's one line about a course that isn't completed: where to start, or the next thing
+ * to do ("Next: Watch "Roles" (40% watched, need 90%) · 2 more to do"). Empty once completed (the
+ * dashboard shows the completion date) or when nothing is left that the learner can act on.
+ */
+export function courseNextStepText(
+  course: CourseWithContent,
+  lessonProgressMap: Map<string, LessonProgress>,
+  courseProgress:
+    | (Pick<CourseProgress, "totalPlayedSeconds" | "completedAt"> & {
+        attestation?: { id: string } | null;
+      })
+    | null
+    | undefined,
+): string {
+  const outstanding = getOutstandingRequirements(course, lessonProgressMap, courseProgress);
+  if (outstanding.length === 0) return "";
+  const started = flattenLessons(course).some((lesson) => {
+    const progress = lessonProgressMap.get(lesson.id);
+    return !!progress && (progress.completed || progress.playedSeconds > 0);
+  });
+  const first = outstanding[0];
+  if (!started && first.kind === "lesson") return `Start with "${first.lesson.title}"`;
+  const remaining = outstanding.length - 1;
+  const more = remaining > 0 ? ` · ${remaining} more to do` : "";
+  return `Next: ${first.text.replace(/, once everything above is done$/, "")}${more}`;
+}

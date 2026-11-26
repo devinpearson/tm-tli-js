@@ -6,7 +6,13 @@ import { requireAdmin } from "@/lib/admin";
 import { auth } from "@/lib/auth";
 import { MAX_DURATION_SECONDS } from "@/lib/course-editing";
 import { parseVimeoId, parseYouTubeId } from "@/lib/lesson-media";
-import { lessonBodySchema, maxAttemptsSchema, passPercentSchema } from "@/lib/lesson-schema";
+import {
+  captionsUrlSchema,
+  lessonBodySchema,
+  maxAttemptsSchema,
+  passPercentSchema,
+  transcriptSchema,
+} from "@/lib/lesson-schema";
 import { prisma } from "@/lib/prisma";
 import { questionInclude } from "@/lib/quiz-schema";
 import { isBlankOrSafeUrl, safeUrlError } from "@/lib/safe-url";
@@ -23,6 +29,9 @@ const lessonSchema = z
     vimeoId: z.string().optional(),
     youtubeId: z.string().optional(),
     videoUrl: z.string().trim().refine(isBlankOrSafeUrl, safeUrlError("Video URL")).optional(),
+    /** VIDEO lessons only: WebVTT captions on this site, and a Markdown transcript. */
+    captionsUrl: captionsUrlSchema.optional(),
+    transcript: transcriptSchema.optional(),
     durationSeconds: z
       .number("The duration must be a number of seconds.")
       .int("The duration must be whole seconds.")
@@ -122,6 +131,9 @@ export async function POST(
             ? parseYouTubeId(data.youtubeId)
             : null,
         videoUrl: video && mediaType === LessonMediaType.LOCAL ? data.videoUrl || null : null,
+        // Captions play only in this site's own player (YouTube and Vimeo have their own).
+        captionsUrl: video && mediaType === LessonMediaType.LOCAL ? data.captionsUrl || null : null,
+        transcript: video ? data.transcript?.trim() || null : null,
         durationSeconds: video ? (data.durationSeconds ?? 0) : 0,
         sortOrder: data.sortOrder ?? count,
         required: data.required ?? true,

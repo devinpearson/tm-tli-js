@@ -9,6 +9,7 @@ import {
   LOCKED_MESSAGE,
   updateCourseAfterLesson,
 } from "@/lib/lesson-activity";
+import { logger } from "@/lib/logger";
 import { prisma } from "@/lib/prisma";
 import {
   attemptsRemaining,
@@ -132,6 +133,15 @@ export async function POST(
     }
 
     const { courseCompleted } = await updateCourseAfterLesson(course, userId, lessonId);
+    logger.info("Quiz attempt recorded", {
+      route: "/api/lessons/[lessonId]/quiz",
+      userId,
+      lessonId,
+      scorePercent: grade.scorePercent,
+      passed: grade.passed,
+      attemptsUsed: saved.attemptsUsed,
+      lessonCompleted: saved.completed,
+    });
     const reveal = revealAnswers({
       passedEver: saved.completed,
       maxAttempts: lesson.maxAttempts,
@@ -154,7 +164,13 @@ export async function POST(
       courseCompleted,
     });
   } catch (error) {
-    console.error("Quiz submit error:", error);
+    logger.error("Submitting a quiz failed", {
+      route: "/api/lessons/[lessonId]/quiz",
+      method: "POST",
+      userId,
+      lessonId,
+      error,
+    });
     return NextResponse.json({ error: "Unable to submit the quiz" }, { status: 500 });
   }
 }

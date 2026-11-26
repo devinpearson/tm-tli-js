@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import videojs from "video.js";
 
 import { PlayerNotices } from "@/components/course/player-notices";
@@ -10,24 +10,32 @@ import { SEEK_BUFFER_SECONDS } from "@/lib/video-progress";
 
 type LocalVideoPlayerProps = {
   videoUrl: string;
+  /** A WebVTT file on this site (usually an upload), shown as captions, on by default. */
+  captionsUrl?: string | null;
   lessonId: string;
   durationSeconds: number;
   initialPosition: number;
   initialPlayedSeconds: number;
   initialMaxPosition: number;
   onProgressUpdate?: (percent: number) => void;
+  /** Whether the lesson (and the course) already counted as complete; see useVideoProgress. */
+  initialCompleted?: boolean;
+  initialCourseCompleted?: boolean;
   /** False in an admin preview of an unpublished course; see useVideoProgress. */
   trackProgress?: boolean;
 };
 
 export function LocalVideoPlayer({
   videoUrl,
+  captionsUrl = null,
   lessonId,
   durationSeconds,
   initialPosition,
   initialPlayedSeconds,
   initialMaxPosition,
   onProgressUpdate,
+  initialCompleted = false,
+  initialCourseCompleted = false,
   trackProgress = true,
 }: LocalVideoPlayerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -39,14 +47,20 @@ export function LocalVideoPlayer({
     stopTicking,
     recordTimeupdate,
     saveProblem,
+    justCompleted,
   } = useVideoProgress({
     lessonId,
     durationSeconds,
     initialPlayedSeconds,
     initialMaxPosition,
     onProgressUpdate,
+    initialCompleted,
+    initialCourseCompleted,
     trackProgress,
   });
+  // Where playback starts, as first rendered: a refresh of the page's data (when the lesson is
+  // completed) mustn't re-create the player and jump back.
+  const [startAt] = useState(initialPosition);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -64,11 +78,16 @@ export function LocalVideoPlayer({
       responsive: true,
       playsinline: true,
       sources: [{ src: videoUrl, type: "video/mp4" }],
+      // Captions (WebVTT): same-origin, so the request carries the session cookie that
+      // /uploads/<name> needs. Learners can turn them off with the CC button.
+      tracks: captionsUrl
+        ? [{ kind: "captions", src: captionsUrl, srclang: "en", label: "English", default: true }]
+        : [],
     });
 
     player.ready(() => {
-      if (initialPosition > 0) {
-        void player.currentTime(initialPosition);
+      if (startAt > 0) {
+        void player.currentTime(startAt);
       }
     });
 
@@ -119,12 +138,13 @@ export function LocalVideoPlayer({
     };
   }, [
     flushProgress,
-    initialPosition,
     maxPositionRef,
     recordTimeupdate,
+    startAt,
     startTicking,
     stopTicking,
     videoUrl,
+    captionsUrl,
   ]);
 
   return (
@@ -139,9 +159,9 @@ export function LocalVideoPlayer({
           <span className="text-muted-foreground">Lesson progress</span>
           <span className="font-medium">{percent}%</span>
         </div>
-        <Progress value={percent} />
+        <Progress value={percent} aria-label="Lesson progress" />
       </div>
-      <PlayerNotices saveProblem={saveProblem} />
+      <PlayerNotices saveProblem={saveProblem} justCompleted={justCompleted} />
     </div>
   );
 }

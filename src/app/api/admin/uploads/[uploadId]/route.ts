@@ -3,10 +3,12 @@ import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/admin";
 import { AUDIT_ACTIONS, findActor, recordAudit } from "@/lib/audit";
 import { auth } from "@/lib/auth";
+import { logger } from "@/lib/logger";
 import { prisma } from "@/lib/prisma";
 import { uploadDeleteSummary, uploadInUseMessage } from "@/lib/uploads";
-
 import { findUploadUses, removeStoredFile } from "../storage";
+
+const log = logger.child({ route: "/api/admin/uploads/[uploadId]", method: "DELETE" });
 
 /**
  * DELETE /api/admin/uploads/:uploadId: removes an upload's file and record, audited. Refused
@@ -30,6 +32,7 @@ export async function DELETE(
 
   const uses = (await findUploadUses()).get(upload.storedName) ?? [];
   if (uses.length > 0) {
+    log.info("Upload delete refused: in use", { uploadId: upload.id, uses: uses.length });
     return NextResponse.json({ error: uploadInUseMessage(uses), uses }, { status: 409 });
   }
 
@@ -53,9 +56,14 @@ export async function DELETE(
     if (result.status !== 200) {
       return NextResponse.json({ error: result.error }, { status: result.status });
     }
+    log.info("Upload deleted", {
+      uploadId: upload.id,
+      storedName: upload.storedName,
+      userId: admin.id,
+    });
     return NextResponse.json({ success: true });
   } catch (error) {
-    console.error("Deleting an upload failed", error);
+    log.error("Deleting an upload failed", { uploadId: upload.id, userId: admin.id, error });
     return NextResponse.json({ error: "The upload couldn't be deleted." }, { status: 500 });
   }
 }

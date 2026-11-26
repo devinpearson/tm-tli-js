@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 
 import { POST } from "@/app/api/register/route";
 import { ClubLookupUnavailableError } from "@/lib/clubs";
-import { PENDING_REGISTRATION_CLEANUP_MS } from "@/lib/registration";
+import { CONSENT_REQUIRED_MESSAGE, TERMS_VERSION } from "@/lib/legal";
+import { PENDING_REGISTRATION_CLEANUP_MS, userFieldsFromPending } from "@/lib/registration";
 
 import { createUser, jsonRequest, prisma, testState } from "./helpers";
 
@@ -12,6 +13,7 @@ const details = {
   name: " New Person ",
   officerRole: "VP Education",
   termLabel: "2026-2027",
+  acceptTerms: true,
 };
 
 async function register(body: Record<string, unknown>) {
@@ -150,5 +152,43 @@ describe("POST /api/register", () => {
     expect(result.status).toBe(400);
     expect(result.body.error).toBe("Valid email is required");
     expect(await prisma.pendingRegistration.count()).toBe(0);
+  });
+
+  test("refuses a registration without consent to the terms", async () => {
+    const { acceptTerms: _, ...withoutConsent } = details;
+
+    for (const body of [withoutConsent, { ...details, acceptTerms: false }]) {
+      const result = await register(body);
+      expect(result.status).toBe(400);
+      expect(result.body.error).toBe(CONSENT_REQUIRED_MESSAGE);
+    }
+    expect(await prisma.pendingRegistration.count()).toBe(0);
+  });
+
+  test("records which terms were agreed to, and when", async () => {
+    const before = Date.now();
+    await register(details);
+
+    const pending = await prisma.pendingRegistration.findFirstOrThrow();
+    expect(pending.termsVersion).toBe(TERMS_VERSION);
+    expect(pending.termsAcceptedAt?.getTime()).toBeGreaterThanOrEqual(before - 1000);
+    expect(pending.termsAcceptedAt?.getTime()).toBeLessThanOrEqual(Date.now());
+  });
+});
+
+// createUser in src/lib/auth.ts can't run here (setup.ts replaces @/lib/auth), so this covers the
+// part of it that copies the pending registration: userFieldsFromPending, used for its data.
+describe("account creation from a pending registration", () => {
+  test("copies the terms agreement to the new user", async () => {
+    await register(details);
+    const pending = await prisma.pendingRegistration.findFirstOrThrow();
+
+    const user = await prisma.user.create({
+      data: { email: pending.email, ...userFieldsFromPending(pending) },
+    });
+
+    expect(user.termsVersion).toBe(TERMS_VERSION);
+    expect(user.termsAcceptedAt).toEqual(pending.termsAcceptedAt);
+    expect(user).toMatchObject({ memberNumber: "PN-555", name: "New Person" });
   });
 });

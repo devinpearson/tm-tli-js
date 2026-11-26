@@ -5,6 +5,7 @@ import {
   type CourseWithContent,
   computeCoursePercent,
   countWords,
+  courseNextStepText,
   evaluateCourseCompletion,
   flattenLessons,
   formatEstimatedDuration,
@@ -15,6 +16,7 @@ import {
   getLessonPercent,
   getLockedLessonIds,
   getNextLesson,
+  getOutstandingRequirements,
   isLessonComplete,
   lessonLengthLabel,
   lessonStatusLabel,
@@ -31,6 +33,8 @@ function lesson(id: string, overrides: Partial<Lesson> = {}): Lesson {
     moduleId: "m1",
     title: `Lesson ${id}`,
     type: "VIDEO",
+    captionsUrl: null,
+    transcript: null,
     body: null,
     passPercent: 80,
     maxAttempts: null,
@@ -437,5 +441,88 @@ describe("withoutReadingText", () => {
     expect(readingTimeSeconds(strippedBody)).toBe(readingTimeSeconds(body));
     expect(original.modules[0].lessons[0].body).toBe(body);
     expect(stripped.modules[1].lessons[0]).toBe(original.modules[1].lessons[0]);
+  });
+});
+
+describe("what's left", () => {
+  const video = lesson("v", { title: "Planning a successful term" });
+  const reading = lesson("r", { type: "READING", title: "Read me", body: "Words.", sortOrder: 1 });
+  const quiz = lesson("q", { type: "QUIZ", title: "Check", durationSeconds: 0, sortOrder: 2 });
+  const optional = lesson("o", { title: "Extra", required: false, sortOrder: 3 });
+  const all = typedCourse([video, reading, quiz, optional], { minWatchPercent: 80 });
+  const texts = (items: { text: string }[]) => items.map((item) => item.text);
+
+  test("names each required lesson, the watch time and the attestation in the learner's words", () => {
+    const map = new Map([
+      ["v", progress("v", 60)],
+      ["q", { ...progress("q", 0), percentComplete: 50 }],
+    ]);
+    const items = getOutstandingRequirements(
+      { ...all, minTotalPlayedSeconds: 600 },
+      map,
+      courseProgress({ totalPlayedSeconds: 125 }),
+    );
+    expect(texts(items)).toEqual([
+      'Watch "Planning a successful term" (60% watched, need 80%)',
+      'Mark "Read me" as read',
+      'Pass the quiz "Check" (best 50%, need 80%)',
+      "Watch at least 10 minutes of video in total (2 minutes so far)",
+      "Confirm the attestation, once everything above is done",
+    ]);
+    const first = items[0];
+    expect(first.kind === "lesson" && first.lesson.id).toBe("v");
+  });
+
+  test("an unwatched video and an untried quiz just say what to do", () => {
+    expect(texts(getOutstandingRequirements(all, new Map(), null))).toEqual([
+      'Watch "Planning a successful term"',
+      'Mark "Read me" as read',
+      'Pass the quiz "Check" (pass mark 80%)',
+      "Confirm the attestation, once everything above is done",
+    ]);
+  });
+
+  test("only the attestation left; nothing once it's given or the course is completed", () => {
+    const done = new Map([
+      ["v", progress("v", 100)],
+      ["r", progress("r", 0, true)],
+      ["q", progress("q", 0, true)],
+    ]);
+    expect(texts(getOutstandingRequirements(all, done, courseProgress()))).toEqual([
+      "Confirm the attestation",
+    ]);
+    expect(
+      getOutstandingRequirements(all, done, { ...courseProgress(), attestation: { id: "a" } }),
+    ).toEqual([]);
+    expect(
+      getOutstandingRequirements(all, new Map(), courseProgress({ completedAt: now })),
+    ).toEqual([]);
+  });
+
+  test("marks lessons the sequence keeps closed", () => {
+    const items = getOutstandingRequirements({ ...all, enforceSequence: true }, new Map(), null);
+    expect(items.map((item) => item.kind === "lesson" && item.locked)).toEqual([
+      false,
+      true,
+      true,
+      false,
+    ]);
+  });
+
+  test("the dashboard line: where to start, then the next step and how many more", () => {
+    expect(courseNextStepText(all, new Map(), null)).toBe(
+      'Start with "Planning a successful term"',
+    );
+    const map = new Map([["v", progress("v", 60)]]);
+    expect(courseNextStepText(all, map, courseProgress())).toBe(
+      'Next: Watch "Planning a successful term" (60% watched, need 80%) · 3 more to do',
+    );
+    const done = new Map([
+      ["v", progress("v", 100)],
+      ["r", progress("r", 0, true)],
+      ["q", progress("q", 0, true)],
+    ]);
+    expect(courseNextStepText(all, done, courseProgress())).toBe("Next: Confirm the attestation");
+    expect(courseNextStepText(all, done, courseProgress({ completedAt: now }))).toBe("");
   });
 });

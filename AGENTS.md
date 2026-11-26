@@ -31,6 +31,10 @@ For example: `middleware.ts` is now `src/proxy.ts` (Next.js 16 renamed the conve
 1. `bun run ci` passes (type-check, `biome check`, unit tests), and so does `bun run test:db`
    (route handlers against PostgreSQL: `TEST_DATABASE_URL=postgresql://tli:tli@127.0.0.1:5434/tli_test`,
    database created once with `docker exec tli-dev-db-1 createdb -U tli tli_test`; see README).
+   Changes to the main journeys (registration and sign-in, lessons, quizzes, completion and
+   certificates, the course editor, reports, access rules) should also pass `bun run test:e2e`
+   (Playwright, `e2e/`; its own server on :3100 and database `tli_e2e`, so it runs beside
+   `bun run dev`; see README, "End-to-end tests"). Prefer role and label selectors there.
 2. New logic has unit tests (`*.test.ts` next to the code, `bun:test`). Rules that depend on the
    database or a route's answers get a test in `tests/db/*.dbtest.ts` (helpers in
    `tests/db/helpers.ts`; `signIn(user)` sets what `auth()` returns).

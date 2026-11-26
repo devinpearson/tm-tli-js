@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { CourseProgressStatus, Prisma } from "@prisma/client";
 
 import { EMAIL_BRAND, renderEmail } from "@/lib/email-templates";
+import { logger } from "@/lib/logger";
 import { createUnsubscribeToken, listUnsubscribeHeaders, unsubscribeUrl } from "@/lib/unsubscribe";
 
 /**
@@ -209,7 +210,7 @@ export async function sendDueReminders(options: {
       result.sent += 1;
     } catch (error) {
       result.failed += 1;
-      console.error(`[TLI] Reminder email to user ${learner.id} failed:`, error);
+      logger.error("Reminder email failed", { userId: learner.id, error });
       for (const row of rows) {
         await prisma.$executeRaw`
           UPDATE "CourseProgress" SET "lastReminderAt" = ${row.lastReminderAt}

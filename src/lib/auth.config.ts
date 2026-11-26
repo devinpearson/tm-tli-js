@@ -16,7 +16,10 @@ export const authConfig = {
       const isVerifyRoute = pathname === "/verify" || pathname.startsWith("/verify/");
       // One-click unsubscribe from reminder emails works without signing in (signed token).
       const isUnsubscribeRoute = pathname === "/unsubscribe";
-      const isPublicRoute = pathname === "/" || isAuthRoute || isVerifyRoute || isUnsubscribeRoute;
+      // The landing page and the legal pages are for everyone.
+      const isLegalRoute = pathname === "/terms" || pathname === "/privacy";
+      const isPublicRoute =
+        pathname === "/" || isAuthRoute || isVerifyRoute || isUnsubscribeRoute || isLegalRoute;
       const isAdminRoute = pathname.startsWith("/admin");
       const isApiRoute = pathname.startsWith("/api/");
       const isAdminApiRoute = pathname.startsWith("/api/admin");
@@ -34,8 +37,9 @@ export const authConfig = {
         return true;
       }
 
-      if (pathname === "/") {
-        return Response.redirect(new URL(isLoggedIn ? "/dashboard" : "/login", request.nextUrl));
+      // Signed-in people go straight to their dashboard; everyone else sees the landing page.
+      if (pathname === "/" && isLoggedIn) {
+        return Response.redirect(new URL("/dashboard", request.nextUrl));
       }
 
       if (isLoggedIn && isAuthRoute) {

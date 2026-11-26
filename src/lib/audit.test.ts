@@ -60,6 +60,7 @@ describe("audit summaries", () => {
     expect(auditActionLabel(AUDIT_ACTIONS.userRole)).toBe("Role change");
     expect(auditActionLabel(AUDIT_ACTIONS.uploadCreate)).toBe("File uploaded");
     expect(auditActionLabel(AUDIT_ACTIONS.uploadDelete)).toBe("Upload deleted");
+    expect(auditActionLabel(AUDIT_ACTIONS.accountDelete)).toBe("Account deleted");
     expect(auditActionLabel("something.else")).toBe("something.else");
   });
 });

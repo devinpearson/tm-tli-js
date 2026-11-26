@@ -57,7 +57,7 @@ export function CourseOutline({
                 variant="outline"
                 className="min-h-11 w-full justify-start gap-2 md:w-auto"
               >
-                <Download className="size-4" />
+                <Download aria-hidden className="size-4" />
                 {module.resourceLabel ?? "Download file"}
               </ExternalButtonLink>
             ) : null}
@@ -78,9 +78,9 @@ export function CourseOutline({
                   <div
                     key={lesson.id}
                     aria-disabled="true"
-                    className="flex min-h-11 items-center gap-3 rounded-lg border border-dashed px-3 py-3 opacity-70"
+                    className="flex min-h-11 items-center gap-3 rounded-lg border border-dashed bg-muted/20 px-3 py-3"
                   >
-                    <Lock className="size-5 shrink-0 text-muted-foreground" />
+                    <Lock aria-hidden className="size-5 shrink-0 text-muted-foreground" />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium text-muted-foreground">
                         {lesson.title}
@@ -102,6 +102,7 @@ export function CourseOutline({
                 <Link
                   key={lesson.id}
                   href={`/courses/${courseSlug}/lessons/${lesson.id}`}
+                  aria-current={isCurrent ? "page" : undefined}
                   className={cn(
                     "flex min-h-11 items-center gap-3 rounded-lg border px-3 py-3 transition-colors",
                     complete && "border-primary/25 bg-primary/5 hover:bg-primary/10",
@@ -111,11 +112,17 @@ export function CourseOutline({
                   )}
                 >
                   {complete ? (
-                    <CheckCircle2 className="size-5 shrink-0 fill-primary text-primary-foreground" />
+                    <CheckCircle2
+                      aria-hidden
+                      className="size-5 shrink-0 fill-primary text-primary-foreground"
+                    />
                   ) : isCurrent ? (
-                    <PlayCircle className="size-5 shrink-0 text-primary" />
+                    <PlayCircle aria-hidden className="size-5 shrink-0 text-primary" />
                   ) : (
-                    <Circle className="size-5 shrink-0 stroke-[2.5] text-muted-foreground/70" />
+                    <Circle
+                      aria-hidden
+                      className="size-5 shrink-0 stroke-[2.5] text-muted-foreground/70"
+                    />
                   )}
                   <div className="min-w-0 flex-1">
                     <p

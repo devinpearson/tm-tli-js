@@ -7,10 +7,12 @@ import { auth } from "@/lib/auth";
 import { MAX_DURATION_SECONDS } from "@/lib/course-editing";
 import { parseVimeoId, parseYouTubeId } from "@/lib/lesson-media";
 import {
+  captionsUrlSchema,
   lessonBodySchema,
   maxAttemptsSchema,
   passPercentSchema,
   LESSON_TYPE_LOCKED_MESSAGE as TYPE_LOCKED_MESSAGE,
+  transcriptSchema,
 } from "@/lib/lesson-schema";
 import { prisma } from "@/lib/prisma";
 import { isBlankOrSafeUrl, safeUrlError } from "@/lib/safe-url";
@@ -32,6 +34,9 @@ const lessonSchema = z
       .refine(isBlankOrSafeUrl, safeUrlError("Video URL"))
       .nullable()
       .optional(),
+    /** VIDEO lessons: WebVTT captions on this site (an upload), and a Markdown transcript. */
+    captionsUrl: captionsUrlSchema.optional(),
+    transcript: transcriptSchema.optional(),
     durationSeconds: z
       .number("The duration must be a number of seconds.")
       .int("The duration must be whole seconds.")
@@ -141,6 +146,8 @@ export async function PATCH(
           ? { youtubeId: data.youtubeId ? parseYouTubeId(data.youtubeId) : null }
           : {}),
         ...(data.videoUrl !== undefined ? { videoUrl: data.videoUrl || null } : {}),
+        ...(data.captionsUrl !== undefined ? { captionsUrl: data.captionsUrl || null } : {}),
+        ...(data.transcript !== undefined ? { transcript: data.transcript?.trim() || null } : {}),
         ...(data.durationSeconds !== undefined ? { durationSeconds: data.durationSeconds } : {}),
         ...(data.sortOrder !== undefined ? { sortOrder: data.sortOrder } : {}),
         ...(data.required !== undefined ? { required: data.required } : {}),

@@ -7,6 +7,7 @@ import {
   LOCKED_MESSAGE,
   updateCourseAfterLesson,
 } from "@/lib/lesson-activity";
+import { logger } from "@/lib/logger";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -52,7 +53,13 @@ export async function POST(
 
     return NextResponse.json({ completed: true, courseCompleted, courseCompletedAt: completedAt });
   } catch (error) {
-    console.error("Mark as read error:", error);
+    logger.error("Marking a reading lesson read failed", {
+      route: "/api/lessons/[lessonId]/read",
+      method: "POST",
+      userId,
+      lessonId,
+      error,
+    });
     return NextResponse.json({ error: "Unable to save that the lesson was read" }, { status: 500 });
   }
 }

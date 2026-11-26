@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { CourseOutline } from "@/components/course/course-outline";
 import { Button } from "@/components/ui/button";
+import { Progress } from "@/components/ui/progress";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import type { CourseWithContent } from "@/lib/courses";
 
@@ -34,35 +35,41 @@ export function LessonOutlineSheet({
   lessonProgressMap,
   currentLessonId,
   courseSlug,
-}: OutlineProps) {
+  coursePercent,
+}: OutlineProps & { coursePercent: number }) {
   const [open, setOpen] = useState(false);
 
   return (
-    <>
-      <Sheet open={open} onOpenChange={setOpen}>
-        <SheetTrigger
-          render={
-            <Button variant="outline" className="min-h-11 shrink-0 md:hidden">
-              <List className="size-4" />
-              Lessons
-            </Button>
-          }
-        />
-        <SheetContent side="bottom" className="max-h-[75dvh] overflow-y-auto">
-          <SheetHeader>
-            <SheetTitle>Course lessons</SheetTitle>
-          </SheetHeader>
-          <div className="px-4 pb-6">
-            <CourseOutline
-              course={course}
-              lessonProgressMap={lessonProgressMap}
-              currentLessonId={currentLessonId}
-              courseSlug={courseSlug}
-            />
+    <Sheet open={open} onOpenChange={setOpen}>
+      <SheetTrigger
+        render={
+          <Button variant="outline" className="min-h-11 shrink-0 md:hidden">
+            <List aria-hidden className="size-4" />
+            Lessons
+          </Button>
+        }
+      />
+      <SheetContent side="bottom" className="max-h-[75dvh] overflow-y-auto">
+        <SheetHeader>
+          <SheetTitle>Course lessons</SheetTitle>
+          <div className="space-y-2 pt-1">
+            <div className="flex justify-between text-sm">
+              <span className="text-muted-foreground">Course progress</span>
+              <span>{coursePercent}%</span>
+            </div>
+            <Progress value={coursePercent} aria-label="Course progress" />
           </div>
-        </SheetContent>
-      </Sheet>
-    </>
+        </SheetHeader>
+        <div className="px-4 pb-6">
+          <CourseOutline
+            course={course}
+            lessonProgressMap={lessonProgressMap}
+            currentLessonId={currentLessonId}
+            courseSlug={courseSlug}
+          />
+        </div>
+      </SheetContent>
+    </Sheet>
   );
 }
 
@@ -81,8 +88,8 @@ export function UpNextLink({
     return (
       <div className="rounded-lg border border-dashed bg-muted/30 p-4">
         <p className="text-sm text-muted-foreground">Up next</p>
-        {/* Still a link: the page doesn't reload when the video finishes, and the lesson page
-            checks the lock again when it's opened. */}
+        {/* Still a link: the lesson page checks the lock again when it's opened. The page's data
+            is refreshed when this lesson is completed, which takes this lock away. */}
         <Link href={href} className="mt-1 block text-base font-medium text-primary">
           {title}
         </Link>

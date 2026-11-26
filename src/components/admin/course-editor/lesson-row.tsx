@@ -36,7 +36,17 @@ import { useAutosave } from "./use-autosave";
 
 const MEDIA_FIELDS: MediaField[] = ["vimeoId", "youtubeId", "videoUrl"];
 
-type TextField = "title" | "resourceUrl" | "resourceLabel" | "body";
+type TextField = "title" | "resourceUrl" | "resourceLabel" | "body" | "captionsUrl" | "transcript";
+
+/** Under a video lesson's captions field: what this site's player shows, and the hosted ones. */
+export function captionsHint(mediaType: LessonMediaType): string {
+  return mediaType === "LOCAL"
+    ? "Captions (optional): upload a WebVTT (.vtt) file, up to 1 MB, or enter its path on this site. They're on by default in the player, and learners can turn them off with the CC button."
+    : "Vimeo and YouTube show their own captions: add them to the video on Vimeo or YouTube, and learners turn them on with the CC button in the player.";
+}
+
+export const TRANSCRIPT_HINT =
+  "Optional transcript: what's said in the video, in Markdown. Learners can open it under the player, so they can read along or read instead of listening.";
 
 /** One lesson in a module card. Every field saves by itself, like the rest of the editor. */
 export function LessonRow({
@@ -317,6 +327,41 @@ export function LessonRow({
                   void readDuration(lesson.mediaType, video.trim(), lesson.durationSeconds)
                 }
               />
+            </div>
+
+            <div className="space-y-1 md:col-span-2">
+              {lesson.mediaType === "LOCAL" ? (
+                <UploadField
+                  purpose="captions"
+                  label="Upload a WebVTT captions file for this lesson"
+                  onUploaded={(file) => {
+                    onChange({ captionsUrl: file.url });
+                    saveText("captionsUrl", file.url);
+                  }}
+                >
+                  <Input
+                    aria-label="Captions file URL (WebVTT)"
+                    value={lesson.captionsUrl ?? ""}
+                    placeholder="Captions (optional): upload a .vtt file"
+                    onChange={(event) => onChange({ captionsUrl: event.target.value })}
+                    onBlur={() => saveText("captionsUrl")}
+                    onKeyDown={leaveOnEnter}
+                  />
+                </UploadField>
+              ) : null}
+              <Hint>{captionsHint(lesson.mediaType)}</Hint>
+            </div>
+
+            <div className="space-y-1 md:col-span-2">
+              <MarkdownField
+                label="Transcript (optional)"
+                value={lesson.transcript ?? ""}
+                placeholder="What's said in the video, in Markdown…"
+                minRows={4}
+                onChange={(transcript) => onChange({ transcript })}
+                onBlur={() => saveText("transcript")}
+              />
+              <Hint>{TRANSCRIPT_HINT}</Hint>
             </div>
           </>
         ) : lesson.type === "READING" ? (

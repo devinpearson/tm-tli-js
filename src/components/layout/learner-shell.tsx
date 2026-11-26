@@ -6,6 +6,8 @@ import { useSession } from "next-auth/react";
 
 import { BottomNav } from "@/components/layout/bottom-nav";
 import { SidebarNav } from "@/components/layout/sidebar-nav";
+import { SiteFooter } from "@/components/layout/site-footer";
+import { ThemeToggle } from "@/components/theme/theme-toggle";
 
 export function LearnerShell({ children, title }: { children: React.ReactNode; title?: string }) {
   const pathname = usePathname();
@@ -22,14 +24,21 @@ export function LearnerShell({ children, title }: { children: React.ReactNode; t
               <p className="text-xs text-muted-foreground md:hidden">TLI Training</p>
               {title ? <h1 className="text-base font-semibold md:text-lg">{title}</h1> : null}
             </div>
-            {isAdmin ? (
-              <Link href="/admin" className="text-sm font-medium text-primary md:hidden">
-                Admin
-              </Link>
-            ) : null}
+            <div className="flex items-center gap-3">
+              <ThemeToggle />
+              {isAdmin ? (
+                <Link href="/admin" className="text-sm font-medium text-primary md:hidden">
+                  Admin
+                </Link>
+              ) : null}
+            </div>
           </div>
         </header>
-        <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 pb-24 md:pb-8">{children}</main>
+        <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 md:pb-8">{children}</main>
+        {/* pb-24 on phones keeps the footer above the fixed bottom nav. */}
+        <div className="pb-24 md:pb-0">
+          <SiteFooter />
+        </div>
         <BottomNav />
       </div>
     </div>

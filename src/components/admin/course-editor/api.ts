@@ -1,3 +1,5 @@
+import type { UploadPurpose } from "@/lib/uploads";
+
 /** The outcome of an editor request: the server's answer, or a reason an admin can act on. */
 export type SendResult<T> = { ok: true; data: T } | { ok: false; error: string };
 
@@ -46,7 +48,7 @@ export type UploadedFile = {
  */
 export function uploadFile(
   file: File,
-  purpose: "video" | "file",
+  purpose: UploadPurpose,
   options: { onProgress?: (fraction: number) => void; signal?: AbortSignal } = {},
 ): Promise<SendResult<UploadedFile>> {
   return new Promise((resolve) => {

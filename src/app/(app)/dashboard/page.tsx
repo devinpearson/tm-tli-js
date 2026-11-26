@@ -1,7 +1,7 @@
+import type { LessonProgress } from "@prisma/client";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { CertificateLink } from "@/components/certificates/certificate-link";
-
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button-link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -9,6 +9,7 @@ import { Progress } from "@/components/ui/progress";
 import { auth } from "@/lib/auth";
 import {
   computeCoursePercent,
+  courseNextStepText,
   formatStatus,
   getContinueTarget,
   getEstimatedDurationLabel,
@@ -85,7 +86,7 @@ export default async function DashboardPage() {
                   <span className="text-muted-foreground">Course progress</span>
                   <span>{continueCard.percent}%</span>
                 </div>
-                <Progress value={continueCard.percent} />
+                <Progress value={continueCard.percent} aria-label="Course progress" />
               </div>
             </div>
             <ButtonLink href={continueCard.href} className="w-full">
@@ -114,7 +115,12 @@ export default async function DashboardPage() {
             <p className="text-sm text-muted-foreground">Courses for {officerRole}.</p>
           </div>
           {recommended.map((item) => (
-            <CourseCard key={item.course.id} item={item} userId={userId} />
+            <CourseCard
+              key={item.course.id}
+              item={item}
+              userId={userId}
+              lessonProgressMap={lessonProgressMap}
+            />
           ))}
         </section>
       ) : null}
@@ -134,15 +140,34 @@ export default async function DashboardPage() {
             Every course is recommended for your role.
           </p>
         ) : (
-          others.map((item) => <CourseCard key={item.course.id} item={item} userId={userId} />)
+          others.map((item) => (
+            <CourseCard
+              key={item.course.id}
+              item={item}
+              userId={userId}
+              lessonProgressMap={lessonProgressMap}
+            />
+          ))
         )}
       </section>
     </div>
   );
 }
 
-function CourseCard({ item, userId }: { item: Item; userId: string }) {
-  const { course, state } = item;
+function CourseCard({
+  item,
+  userId,
+  lessonProgressMap,
+}: {
+  item: Item;
+  userId: string;
+  lessonProgressMap: Map<string, LessonProgress>;
+}) {
+  const { course, state, progress } = item;
+  // One line on what's next: the completion date, where to start, or the next requirement.
+  const nextStep = state.completedAt
+    ? `Completed on ${state.completedAt.toLocaleDateString(undefined, { dateStyle: "medium" })}`
+    : courseNextStepText(course, lessonProgressMap, progress);
   return (
     <Card>
       <CardHeader className="gap-3">
@@ -164,8 +189,9 @@ function CourseCard({ item, userId }: { item: Item; userId: string }) {
             <span className="text-muted-foreground">Progress</span>
             <span>{state.percent}%</span>
           </div>
-          <Progress value={state.percent} />
+          <Progress value={state.percent} aria-label={`${course.title} progress`} />
         </div>
+        {nextStep ? <p className="text-sm">{nextStep}</p> : null}
         <ButtonLink href={`/courses/${course.slug}`} variant="outline" className="w-full">
           Open course
         </ButtonLink>

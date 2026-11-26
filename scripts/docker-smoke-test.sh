@@ -50,7 +50,10 @@ for _ in $(seq 1 60); do
   curl -fsS "$base/api/health" >/dev/null 2>&1 && break
   sleep 1
 done
-curl -fsS "$base/api/health" | grep -q '"ok"' || fail "/api/health is not ok"
+# Capture responses before grepping: with pipefail, `curl | grep -q` fails when grep stops reading
+# early on a large body, which looks like a missing page.
+health=$(curl -fsS "$base/api/health")
+grep -q '"ok"' <<<"$health" || fail "/api/health is not ok"
 # Read the logs first: with pipefail, `docker logs | grep -q` fails when grep exits early.
 app_logs=$(docker logs "$RUN_ID-app" 2>&1)
 grep -q "20261126000000_init" <<<"$app_logs" || fail "migrations did not run"
@@ -59,8 +62,10 @@ echo "3. Runs as a non-root user"
 [ "$(docker exec "$RUN_ID-app" id -u)" != "0" ] || fail "the app runs as root"
 
 echo "4. Serves the app, its files and its auth gate"
-curl -fsS "$base/login" | grep -qi "<html" || fail "the login page is not served"
-curl -fsS "$base/register" | grep -qi "<html" || fail "the register page is not served"
+login_page=$(curl -fsS "$base/login")
+grep -qi "<html" <<<"$login_page" || fail "the login page is not served"
+register_page=$(curl -fsS "$base/register")
+grep -qi "<html" <<<"$register_page" || fail "the register page is not served"
 curl -fsS "$base/files/officer-checklist.txt" >/dev/null || fail "public files are not served"
 redirect=$(curl -s -o /dev/null -w '%{redirect_url}' "$base/dashboard")
 [[ "$redirect" == */login\?callbackUrl=%2Fdashboard ]] ||
@@ -71,7 +76,7 @@ register() {
     -H 'content-type: application/json' -d "$1"
 }
 [ "$(register '{}')" = "400" ] || fail "registration does not validate its input"
-learner='{"memberNumber":"12345678","email":"smoke@example.com","name":"Smoke Test"}'
+learner='{"memberNumber":"12345678","email":"smoke@example.com","name":"Smoke Test","acceptTerms":true}'
 [ "$(register "$learner")" = "200" ] || fail "could not register a learner"
 # The same answer again: the API never reveals what's already registered.
 [ "$(register "$learner")" = "200" ] || fail "a repeat registration was answered differently"

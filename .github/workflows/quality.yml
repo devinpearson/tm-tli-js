@@ -1,7 +1,7 @@
 name: Quality
 
 # Pull requests only: deploy.yml runs the same checks again before deploying main.
-# Locally: `bun run ci` and `bun run test:db` (see README.md).
+# Locally: `bun run ci`, `bun run test:db` and `bun run test:e2e` (see README.md).
 on:
   pull_request:
   workflow_dispatch:
@@ -70,3 +70,86 @@ jobs:
 
       - name: Database tests
         run: bun run test:db
+
+  e2e:
+    name: Playwright end-to-end tests
+    # Beside the quality job, on every pull request: about 5 minutes, most of it `next build`.
+    # Pinned like reports' e2e job: Playwright can't install Chromium's dependencies on
+    # ubuntu-latest (26.04) yet.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    # e2e/reset-db.ts drops and recreates tli_e2e on this server at the start of the run.
+    services:
+      postgres:
+        image: postgres:16.15-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      # For `prisma generate` in postinstall (it never connects); the e2e server uses E2E_DATABASE_URL.
+      DATABASE_URL: postgresql://build:build@127.0.0.1:5432/build
+      # The name must contain "e2e": e2e/reset-db.ts refuses any other database.
+      E2E_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/tli_e2e
+      NEXT_TELEMETRY_DISABLED: 1
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      # `next build` and `next start` run on Node, as in the Dockerfile.
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Cache Bun downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('bun.lock') }}
+
+      - name: Install Chromium
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: bunx playwright install --with-deps chromium
+
+      - name: Install Chromium's system dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: bunx playwright install-deps chromium
+
+      - name: Run Playwright tests
+        run: bun run test:e2e
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-${{ github.sha }}
+          path: playwright-report/
+          retention-days: 14

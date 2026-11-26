@@ -29,6 +29,8 @@ function lesson(
     moduleId: "m1",
     title: `Lesson ${id}`,
     type,
+    captionsUrl: null,
+    transcript: null,
     body: null,
     passPercent: 80,
     maxAttempts: null,

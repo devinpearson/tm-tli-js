@@ -1,3 +1,4 @@
+import { logger } from "@/lib/logger";
 import {
   renderUnsubscribePage,
   type UnsubscribePageState,
@@ -49,8 +50,9 @@ export async function POST(request: Request) {
     // updateMany: a deleted account is not an error, the answer is the same.
     await prisma.user.updateMany({ where: { id: userId }, data: { emailReminders: false } });
   } catch (error) {
-    console.error("[TLI] Unsubscribe failed:", error);
+    logger.error("Unsubscribe failed", { route: "/unsubscribe", method: "POST", userId, error });
     return new Response("Something went wrong. Please try again.", { status: 500 });
   }
+  logger.info("Reminders turned off by unsubscribe", { route: "/unsubscribe", userId });
   return page("done");
 }

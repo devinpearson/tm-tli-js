@@ -11,6 +11,7 @@ import {
   getLockedLessonIds,
   isLessonComplete,
 } from "@/lib/courses";
+import { logger } from "@/lib/logger";
 import { prisma } from "@/lib/prisma";
 import { SEEK_BUFFER_SECONDS } from "@/lib/video-progress";
 import { creditWatchTime, MAX_CREDIT_PER_REQUEST_SECONDS } from "@/lib/watch-credit";
@@ -212,7 +213,12 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Invalid progress payload" }, { status: 400 });
     }
 
-    console.error("Progress error:", error);
+    logger.error("Saving progress failed", {
+      route: "/api/progress",
+      method: "POST",
+      userId: session.user.id,
+      error,
+    });
     return NextResponse.json({ error: "Unable to save progress" }, { status: 500 });
   }
 }

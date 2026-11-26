@@ -1,5 +1,6 @@
 import { randomInt } from "node:crypto";
 import { CourseProgressStatus, type Prisma } from "@prisma/client";
+import { logger } from "@/lib/logger";
 
 /**
  * Crockford base32: no I, L, O or U, so codes read aloud or typed from a printed certificate
@@ -90,6 +91,7 @@ export async function completeCourse(
     return recordCompletion(tx, { userId, courseId, completedAt });
   });
   if (!completion) return false;
+  logger.info("Completion recorded", { userId, courseId, completionId: completion.id });
   await scheduleCompletionEmail(completion.id);
   return true;
 }
@@ -98,7 +100,7 @@ export async function completeCourse(
 async function scheduleCompletionEmail(completionId: string) {
   const task = () =>
     sendCompletionEmail(completionId).catch((error) => {
-      console.error(`[TLI] Completion email for ${completionId} failed:`, error);
+      logger.error("Completion email failed", { completionId, error });
     });
   try {
     const { after } = await import("next/server");

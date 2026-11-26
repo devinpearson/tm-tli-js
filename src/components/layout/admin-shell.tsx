@@ -10,6 +10,9 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 
+import { SiteFooter } from "@/components/layout/site-footer";
+import { ThemeToggle } from "@/components/theme/theme-toggle";
+
 import { cn } from "@/lib/utils";
 
 const links = [
@@ -40,9 +43,12 @@ export function AdminShell({
             <p className="text-xs text-muted-foreground">Admin</p>
             <h1 className="text-base font-semibold md:text-lg">{title ?? "Administration"}</h1>
           </div>
-          <Link href="/dashboard" className="text-sm font-medium text-primary">
-            Learner view
-          </Link>
+          <div className="flex items-center gap-3">
+            <ThemeToggle />
+            <Link href="/dashboard" className="text-sm font-medium text-primary">
+              Learner view
+            </Link>
+          </div>
         </div>
       </header>
 
@@ -71,6 +77,7 @@ export function AdminShell({
             whole page past the screen instead of scrolling inside its own container. */}
         <main className="min-w-0">{children}</main>
       </div>
+      <SiteFooter />
     </div>
   );
 }

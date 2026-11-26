@@ -29,6 +29,9 @@ export function AttestationForm({ courseId, disabled }: { courseId: string; disa
         return;
       }
       setDone(true);
+      // Load the page afresh to show the completion and certificate link. router.refresh() was
+      // unreliable here under load (an older in-flight page request could land after it and put
+      // "In progress" back); completing a course happens once, so a full reload is fine.
       window.location.reload();
     } catch {
       setError("Something went wrong.");
@@ -38,7 +41,11 @@ export function AttestationForm({ courseId, disabled }: { courseId: string; disa
   }
 
   if (done) {
-    return <p className="text-sm text-primary">Attestation submitted. Course complete!</p>;
+    return (
+      <p role="status" className="text-sm text-primary">
+        Attestation submitted. Course complete!
+      </p>
+    );
   }
 
   return (
@@ -59,7 +66,11 @@ export function AttestationForm({ courseId, disabled }: { courseId: string; disa
           I agree to the statement above.
         </Label>
       </div>
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+      {error ? (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      ) : null}
       <Button
         type="button"
         className="min-h-11 w-full md:w-auto"

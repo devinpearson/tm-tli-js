@@ -5,8 +5,17 @@ import { usePathname } from "next/navigation";
 
 import type { SaveProblem } from "@/components/course/use-video-progress";
 
-/** Shown under every player: the speed policy, and a warning when progress isn't being saved. */
-export function PlayerNotices({ saveProblem }: { saveProblem: SaveProblem | null }) {
+/**
+ * Shown under every player: the speed policy, a warning when progress isn't being saved, and (for
+ * screen readers) a status message when the lesson has just been completed.
+ */
+export function PlayerNotices({
+  saveProblem,
+  justCompleted = false,
+}: {
+  saveProblem: SaveProblem | null;
+  justCompleted?: boolean;
+}) {
   const pathname = usePathname();
 
   return (
@@ -34,6 +43,10 @@ export function PlayerNotices({ saveProblem }: { saveProblem: SaveProblem | null
           )}
         </p>
       ) : null}
+      {/* Always in the page, so the message is announced when it appears. */}
+      <p role="status" aria-live="polite" className="sr-only">
+        {justCompleted ? "Lesson complete. The lesson list and Up next have been updated." : ""}
+      </p>
       <p className="text-sm text-muted-foreground">
         This video plays at normal speed because your watch time counts towards completion.
       </p>

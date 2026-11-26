@@ -1,5 +1,5 @@
 /**
- * POST /api/admin/uploads/file.upload?for=video|file — an admin uploads one file.
+ * POST /api/admin/uploads/file.upload?for=video|captions|file — an admin uploads one file.
  *
  * The body is the file itself (not multipart), streamed to disk by saveUploadStream; the
  * original name comes URI-encoded in `X-Upload-Name`. That custom header also makes a cross-site
@@ -15,6 +15,7 @@ import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/admin";
 import { AUDIT_ACTIONS, findActor, recordAudit } from "@/lib/audit";
 import { auth } from "@/lib/auth";
+import { logger } from "@/lib/logger";
 import { prisma } from "@/lib/prisma";
 import {
   cleanOriginalName,
@@ -24,8 +25,9 @@ import {
   uploadSummary,
   uploadUrl,
 } from "@/lib/uploads";
-
 import { removeStoredFile, saveUploadStream, UploadError } from "../storage";
+
+const log = logger.child({ route: "/api/admin/uploads/file.upload", method: "POST" });
 
 export async function POST(request: Request) {
   const admin = await requireAdmin(await auth());
@@ -36,7 +38,7 @@ export async function POST(request: Request) {
   const purpose = parsePurpose(new URL(request.url).searchParams.get("for"));
   if (!purpose) {
     return NextResponse.json(
-      { error: "Say what the upload is for (?for=video or file)." },
+      { error: "Say what the upload is for (?for=video, captions or file)." },
       { status: 400 },
     );
   }
@@ -55,6 +57,7 @@ export async function POST(request: Request) {
   const declaredLength = lengthHeader === null ? null : Number(lengthHeader);
   const limit = maxBytesFor(purpose);
   if (declaredLength !== null && Number.isFinite(declaredLength) && declaredLength > limit) {
+    log.info("Upload refused", { userId: admin.id, purpose, status: 413, declaredLength, limit });
     return NextResponse.json(
       { error: `That file is too large: uploads here can be at most ${formatBytes(limit)}.` },
       { status: 413 },
@@ -73,9 +76,15 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     if (error instanceof UploadError) {
+      log.info("Upload refused", {
+        userId: admin.id,
+        purpose,
+        status: error.status,
+        reason: error.message,
+      });
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    console.error("Upload failed", error);
+    log.error("Upload failed", { userId: admin.id, purpose, error });
     return NextResponse.json(
       { error: "The upload didn't finish. Check your connection and try again." },
       { status: 500 },
@@ -106,6 +115,14 @@ export async function POST(request: Request) {
       await removeStoredFile(saved.storedName);
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
+    log.info("Upload stored", {
+      userId: admin.id,
+      uploadId: upload.id,
+      storedName: upload.storedName,
+      purpose,
+      contentType: upload.contentType,
+      sizeBytes: upload.sizeBytes,
+    });
     return NextResponse.json(
       {
         id: upload.id,
@@ -119,7 +136,11 @@ export async function POST(request: Request) {
     );
   } catch (error) {
     await removeStoredFile(saved.storedName).catch(() => {});
-    console.error("Recording an upload failed", error);
+    log.error("Recording an upload failed", {
+      userId: admin.id,
+      storedName: saved.storedName,
+      error,
+    });
     return NextResponse.json({ error: "The upload couldn't be saved." }, { status: 500 });
   }
 }

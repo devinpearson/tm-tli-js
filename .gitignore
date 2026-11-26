@@ -52,3 +52,12 @@ next-env.d.ts
 
 # uploaded files in development (UPLOADS_DIR); production keeps them on the tli_uploads volume
 /uploads
+
+# Lighthouse reports (scripts/lighthouse.sh)
+/.lighthouseci/
+
+# end-to-end tests (playwright.config.ts, e2e/): reports, the e2e build and the server's outbox
+/playwright-report/
+/test-results/
+/.next-e2e/
+/e2e/.run/

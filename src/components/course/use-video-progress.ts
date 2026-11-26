@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { FLUSH_INTERVAL_MS } from "@/lib/video-progress";
@@ -11,6 +12,14 @@ type UseVideoProgressOptions = {
   initialPlayedSeconds: number;
   initialMaxPosition: number;
   onProgressUpdate?: (percent: number) => void;
+  /**
+   * Whether the lesson already counted as complete when the page was rendered. When a save makes
+   * it complete (or completes the course), the page's server data is refreshed once so the lesson
+   * list, "Up next" and its lock catch up without a reload; ordinary saves don't refresh.
+   */
+  initialCompleted?: boolean;
+  /** Whether the course was already completed when the page was rendered; see initialCompleted. */
+  initialCourseCompleted?: boolean;
   /**
    * False in an admin's preview of an unpublished course: nothing is sent (the progress API
    * refuses drafts anyway) and seeking isn't limited.
@@ -44,8 +53,13 @@ export function useVideoProgress({
   initialPlayedSeconds,
   initialMaxPosition,
   onProgressUpdate,
+  initialCompleted = false,
+  initialCourseCompleted = false,
   trackProgress = true,
 }: UseVideoProgressOptions) {
+  const router = useRouter();
+  const completedRef = useRef(initialCompleted);
+  const courseCompletedRef = useRef(initialCourseCompleted);
   const maxPositionRef = useRef(trackProgress ? initialMaxPosition : Number.POSITIVE_INFINITY);
   const playedSecondsRef = useRef(initialPlayedSeconds);
   const lastSentAtRef = useRef(0);
@@ -66,6 +80,8 @@ export function useVideoProgress({
 
   const [percent, setPercent] = useState(() => toPercent(initialPlayedSeconds, durationSeconds));
   const [saveProblem, setSaveProblem] = useState<SaveProblem | null>(null);
+  /** True once a save in this page view made the lesson complete (announced to screen readers). */
+  const [justCompleted, setJustCompleted] = useState(false);
 
   const updateLocalPercent = useCallback(
     (playedSeconds: number) => {
@@ -236,6 +252,18 @@ export function useVideoProgress({
             onProgressUpdate?.(serverPercent);
           }
 
+          // The lesson (or the course) has just been completed: refresh the server data once.
+          const lessonDone = data.lessonProgress.completed === true;
+          const courseDone = !!data.courseProgress?.completedAt;
+          if (
+            (lessonDone && !completedRef.current) ||
+            (courseDone && !courseCompletedRef.current)
+          ) {
+            if (lessonDone && !completedRef.current) setJustCompleted(true);
+            completedRef.current ||= lessonDone;
+            courseCompletedRef.current ||= courseDone;
+            router.refresh();
+          }
           scheduleTrailingSave();
         } catch {
           failed();
@@ -250,6 +278,7 @@ export function useVideoProgress({
       keepForLater,
       lessonId,
       onProgressUpdate,
+      router,
       scheduleTrailingSave,
       trackProgress,
     ],
@@ -291,5 +320,6 @@ export function useVideoProgress({
     recordTimeupdate,
     saveProblem,
     signedOut: saveProblem === "signedOut",
+    justCompleted,
   };
 }

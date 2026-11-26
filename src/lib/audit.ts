@@ -23,6 +23,8 @@ export const AUDIT_ACTIONS = {
   // Written by the uploads routes (src/app/api/admin/uploads).
   uploadCreate: "upload.create",
   uploadDelete: "upload.delete",
+  // Written when someone deletes their own account (src/app/api/account/route.ts).
+  accountDelete: "account.delete",
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
@@ -34,6 +36,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   [AUDIT_ACTIONS.moduleDelete]: "Module deleted",
   [AUDIT_ACTIONS.uploadCreate]: "File uploaded",
   [AUDIT_ACTIONS.uploadDelete]: "Upload deleted",
+  [AUDIT_ACTIONS.accountDelete]: "Account deleted",
 };
 
 export function auditActionLabel(action: string): string {

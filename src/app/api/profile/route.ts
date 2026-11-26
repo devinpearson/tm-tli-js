@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { auth } from "@/lib/auth";
 import { getClub, resolveClubSelection } from "@/lib/clubs";
+import { logger } from "@/lib/logger";
 import { prisma } from "@/lib/prisma";
 
 const profileSchema = z.object({
@@ -97,7 +98,12 @@ export async function PATCH(request: Request) {
     if (error instanceof z.ZodError) {
       return NextResponse.json({ error: "Invalid profile data" }, { status: 400 });
     }
-    console.error("Profile update error:", error);
+    logger.error("Profile update failed", {
+      route: "/api/profile",
+      method: "PATCH",
+      userId: session.user.id,
+      error,
+    });
     return NextResponse.json({ error: "Unable to update profile" }, { status: 500 });
   }
 }

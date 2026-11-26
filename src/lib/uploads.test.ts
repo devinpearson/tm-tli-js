@@ -9,9 +9,11 @@ import {
   formatBytes,
   ifRangeAllows,
   isValidStoredName,
+  isWebVtt,
   MAX_UPLOAD_BYTES,
   maxBytesFor,
   newStoredName,
+  PURPOSE_KINDS,
   parsePurpose,
   parseRange,
   sniffUploadType,
@@ -42,6 +44,65 @@ function ftyp(major: string, compatible: string[] = []): Uint8Array {
   const size = 16 + compatible.length * 4;
   return bytes([0, 0, 0, size], "ftyp", major, [0, 0, 2, 0], ...compatible, [0, 0, 0, 8], "free");
 }
+
+describe("WebVTT captions", () => {
+  const text = (value: string) => new TextEncoder().encode(value);
+
+  test("a file starting with the WEBVTT signature is captions, served as text/vtt", () => {
+    for (const start of [
+      "WEBVTT\n\n00:00.000 --> 00:02.000\nHi",
+      "WEBVTT",
+      "WEBVTT - Title\n",
+      "WEBVTT\r\n",
+      "WEBVTT\tx",
+    ]) {
+      expect(isWebVtt(text(start))).toBe(true);
+      expect(sniffUploadType(text(start), "anything.txt")).toBe(UPLOAD_TYPES.vtt);
+    }
+    // With a UTF-8 byte order mark.
+    expect(isWebVtt(new Uint8Array([0xef, 0xbb, 0xbf, ...text("WEBVTT\n")]))).toBe(true);
+    expect(UPLOAD_TYPES.vtt.contentType).toBe("text/vtt; charset=utf-8");
+    expect(UPLOAD_TYPES.vtt.maxBytes).toBe(1 * MB);
+    expect(typeOfStoredName("0123456789abcdef0123456789abcdef.vtt")).toBe(UPLOAD_TYPES.vtt);
+  });
+
+  test("anything else is refused, with a message about the signature", () => {
+    for (const start of [
+      "WEBVTTX",
+      " WEBVTT",
+      "webvtt\n",
+      "1\n00:00:00,000 --> 00:00:02,000",
+      "<html>WEBVTT",
+    ]) {
+      expect(isWebVtt(text(start))).toBe(false);
+      expect(sniffUploadType(text(start), "captions.vtt")).toBeNull();
+    }
+    expect(unsupportedTypeMessage("captions")).toContain('must start with "WEBVTT"');
+  });
+
+  test("captions only for the captions field", () => {
+    expect(PURPOSE_KINDS.captions).toEqual(["captions"]);
+    expect(PURPOSE_KINDS.file).not.toContain("captions");
+    expect(PURPOSE_KINDS.video).not.toContain("captions");
+  });
+
+  test("a lesson's captions count as a use", () => {
+    const vtt = "0123456789abcdef0123456789abcdef.vtt";
+    const uses = collectUploadUses(
+      [
+        {
+          title: "Welcome",
+          videoUrl: null,
+          captionsUrl: `/uploads/${vtt}`,
+          resourceUrl: null,
+          module: { course: { id: "c1", title: "C" } },
+        },
+      ],
+      [],
+    );
+    expect(uses.get(vtt)?.map((use) => use.place)).toEqual(['Lesson "Welcome" captions']);
+  });
+});
 
 describe("sniffUploadType", () => {
   test("MP4 by its ftyp box and brand, whatever the name says", () => {
@@ -96,6 +157,7 @@ describe("limits and purposes", () => {
     expect(MAX_UPLOAD_BYTES).toBe(500 * MB);
     expect(maxBytesFor("video")).toBe(500 * MB);
     expect(maxBytesFor("file")).toBe(25 * MB);
+    expect(maxBytesFor("captions")).toBe(1 * MB);
   });
 
   test("parsePurpose and the file picker's accept list", () => {
@@ -106,6 +168,9 @@ describe("limits and purposes", () => {
     expect(acceptAttribute("video")).toBe(".mp4,video/mp4");
     expect(acceptAttribute("file")).toContain(".pdf");
     expect(acceptAttribute("file")).not.toContain(".mp4");
+    expect(parsePurpose("captions")).toBe("captions");
+    expect(acceptAttribute("captions")).toBe(".vtt,text/vtt");
+    expect(acceptAttribute("file")).not.toContain(".vtt");
   });
 });
 

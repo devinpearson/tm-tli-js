@@ -96,6 +96,7 @@ Admins can still use the learner dashboard to complete their own training.
 - `bun run check:fix` — apply Biome lint fixes and formatting
 - `bun test` — unit tests (`src/**/*.test.ts`)
 - `bun run test:db` — route tests against PostgreSQL (`tests/db/*.dbtest.ts`); see below
+- `bun run test:e2e` — Playwright end-to-end tests in Chromium (`e2e/`); see below
 - `bun run db:up` / `db:down` — start or stop the local PostgreSQL
 - `bun run db:migrate` — create/apply migrations in development (`prisma migrate dev`)
 - `bun run db:seed` — seed the sample course
@@ -123,6 +124,47 @@ to `bun test`, e.g. `bun run test:db -t "sequence"` or `bun run test:db ./tests/
 
 The `.dbtest.ts` suffix keeps them out of plain `bun test`. Pull requests run both in
 `.github/workflows/quality.yml`; pushes to `main` run them in `deploy.yml` before building.
+
+## End-to-end tests
+
+`e2e/*.e2e.ts` drive the app in Chromium with Playwright ([playwright.config.ts](playwright.config.ts)):
+
+- **learner** (desktop and phone size): register with club search and consent, confirm with the
+  emailed link, watch a 10-second MP4 lesson to completion, mark a reading read, fail and then
+  pass a quiz, attest, open the certificate and check it signed out at `/verify/<code>`;
+- **admin**: sign in as an `ADMIN_EMAILS` address, build a course in the editor (module, MP4
+  lesson by URL, reading, quiz question), publish it and find a learner's completion in Reports;
+- **access**: the landing page and the sign-in redirect for visitors, `/admin` closed to learners,
+  drafts not found;
+- **accessibility**: axe-core (WCAG 2.1 A/AA) on the public, learner and admin pages. Issues that
+  were already there are listed in `KNOWN_VIOLATIONS` in `e2e/accessibility.e2e.ts`; remove them as they're fixed.
+
+```bash
+bun run db:up
+bunx playwright install chromium      # once, and after upgrading @playwright/test
+bun run test:e2e                      # 1-2 minutes, most of it `next build`
+E2E_SKIP_BUILD=1 bun run test:e2e     # reuse the last build while only the tests change
+bun run test:e2e:ui                   # Playwright's UI mode
+bun run test:e2e e2e/admin.e2e.ts    # one file; --project=desktop skips the phone run
+```
+
+The tests start their own server, so `bun run dev` can keep running on :3000:
+
+- [e2e/serve.sh](e2e/serve.sh) builds the app into `.next-e2e` (`NEXT_DIST_DIR`) and runs
+  `next start` on http://localhost:3100.
+- Its database is `tli_e2e` on the dev PostgreSQL (`E2E_DATABASE_URL` to change it). It is
+  dropped, recreated and migrated at every start ([e2e/reset-db.ts](e2e/reset-db.ts)); the name
+  must contain `e2e`. Tests make their own users and courses with unique names, through the
+  screens or with Prisma ([e2e/helpers/db.ts](e2e/helpers/db.ts)).
+- Emails go to an outbox: with `EMAIL_OUTBOX_DIR` set and no `EMAIL_SERVER`, every message is
+  also written there as JSON ([src/lib/email.ts](src/lib/email.ts)), and the tests read the magic
+  links from it. Under `next start` (NODE_ENV=production) it also needs `TLI_E2E=1`, so it can't
+  be switched on in production by one stray variable. It also works with `bun run dev`.
+- The Toastmasters API (`TM_API_URL`) is a stub with two clubs ([e2e/tm-api-stub.ts](e2e/tm-api-stub.ts)).
+- `ADMIN_EMAILS` is `admin@example.test`.
+
+Reports and traces of failed tests go to `playwright-report/` and `test-results/`
+(`bunx playwright show-report`). Pull requests run the suite in `.github/workflows/quality.yml`.
 
 ## Deployment
 

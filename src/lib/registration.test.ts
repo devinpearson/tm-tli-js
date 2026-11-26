@@ -7,6 +7,7 @@ import {
   linkEmailKind,
   linkUseBlock,
   PENDING_REGISTRATION_TTL_MS,
+  userFieldsFromPending,
 } from "./registration";
 
 const now = new Date("2026-11-26T12:00:00Z");
@@ -101,5 +102,42 @@ describe("isRegistrationBlock", () => {
     expect(isRegistrationBlock("member-number-taken")).toBe(true);
     expect(isRegistrationBlock("toString")).toBe(false);
     expect(isRegistrationBlock(null)).toBe(false);
+  });
+});
+
+describe("userFieldsFromPending", () => {
+  test("copies the profile and the terms agreement, and nothing else", () => {
+    const acceptedAt = new Date("2026-11-26T09:00:00Z");
+    const pending = {
+      id: "pending-1",
+      email: "pat@example.test",
+      createdAt: acceptedAt,
+      updatedAt: acceptedAt,
+      name: "Pat Lee",
+      memberNumber: "PN-1",
+      clubNumber: "9682",
+      clubName: "Speakers Corner",
+      district: "74",
+      division: "B",
+      area: "B3",
+      officerRole: "VP Education",
+      termLabel: "2026-2027",
+      termsVersion: "2026-11-26",
+      termsAcceptedAt: acceptedAt,
+    };
+
+    expect(userFieldsFromPending(pending)).toEqual({
+      name: "Pat Lee",
+      memberNumber: "PN-1",
+      clubNumber: "9682",
+      clubName: "Speakers Corner",
+      district: "74",
+      division: "B",
+      area: "B3",
+      officerRole: "VP Education",
+      termLabel: "2026-2027",
+      termsVersion: "2026-11-26",
+      termsAcceptedAt: acceptedAt,
+    });
   });
 });

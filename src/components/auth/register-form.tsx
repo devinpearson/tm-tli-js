@@ -8,6 +8,7 @@ import { useState } from "react";
 import { ClubPicker, type PickedClub } from "@/components/clubs/club-picker";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -18,6 +19,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { OFFICER_ROLES } from "@/lib/constants";
+import { CONSENT_REQUIRED_MESSAGE } from "@/lib/legal";
 
 export function RegisterForm({ initialError = null }: { initialError?: string | null }) {
   const router = useRouter();
@@ -33,6 +35,7 @@ export function RegisterForm({ initialError = null }: { initialError?: string | 
 
   const [club, setClub] = useState<PickedClub | null>(null);
   const [clubUnpicked, setClubUnpicked] = useState(false);
+  const [acceptTerms, setAcceptTerms] = useState(false);
 
   function updateField(field: keyof typeof form, value: string) {
     setForm((current) => ({ ...current, [field]: value }));
@@ -42,6 +45,10 @@ export function RegisterForm({ initialError = null }: { initialError?: string | 
     event.preventDefault();
     if (clubUnpicked) {
       setError("Choose your club from the list, or clear the club search to register without one.");
+      return;
+    }
+    if (!acceptTerms) {
+      setError(CONSENT_REQUIRED_MESSAGE);
       return;
     }
     setLoading(true);
@@ -57,6 +64,7 @@ export function RegisterForm({ initialError = null }: { initialError?: string | 
           // The server looks the club up and fills in its district, division and area.
           clubNumber: club?.clubNumber ?? "",
           district: club?.district ?? "",
+          acceptTerms,
         }),
       });
 
@@ -101,6 +109,7 @@ export function RegisterForm({ initialError = null }: { initialError?: string | 
             <Label htmlFor="memberNumber">Member number</Label>
             <Input
               id="memberNumber"
+              autoComplete="off"
               required
               value={form.memberNumber}
               onChange={(event) => updateField("memberNumber", event.target.value)}
@@ -110,6 +119,7 @@ export function RegisterForm({ initialError = null }: { initialError?: string | 
             <Label htmlFor="name">Full name</Label>
             <Input
               id="name"
+              autoComplete="name"
               required
               value={form.name}
               onChange={(event) => updateField("name", event.target.value)}
@@ -133,12 +143,12 @@ export function RegisterForm({ initialError = null }: { initialError?: string | 
             onUnpickedTextChange={setClubUnpicked}
           />
           <div className="space-y-2">
-            <Label>Officer role</Label>
+            <Label htmlFor="officerRole">Officer role</Label>
             <Select
               value={form.officerRole}
               onValueChange={(value) => updateField("officerRole", value ?? "")}
             >
-              <SelectTrigger className="w-full">
+              <SelectTrigger id="officerRole" className="w-full" aria-label="Officer role">
                 <SelectValue placeholder="Select role" />
               </SelectTrigger>
               <SelectContent>
@@ -159,7 +169,42 @@ export function RegisterForm({ initialError = null }: { initialError?: string | 
               placeholder="2025-2026"
             />
           </div>
-          {error ? <p className="text-sm text-destructive">{error}</p> : null}
+          <div className="flex items-start gap-3">
+            <Checkbox
+              id="acceptTerms"
+              checked={acceptTerms}
+              onCheckedChange={(value) => setAcceptTerms(value === true)}
+              aria-required="true"
+              className="mt-1"
+            />
+            {/* Clicking a link opens the page in a new tab without ticking the box. */}
+            <Label htmlFor="acceptTerms" className="block text-sm leading-6 font-normal">
+              I agree to the{" "}
+              <Link
+                href="/terms"
+                target="_blank"
+                rel="noopener"
+                className="font-medium text-primary underline underline-offset-2"
+              >
+                Terms of Use
+              </Link>{" "}
+              and have read the{" "}
+              <Link
+                href="/privacy"
+                target="_blank"
+                rel="noopener"
+                className="font-medium text-primary underline underline-offset-2"
+              >
+                Privacy notice
+              </Link>
+              .
+            </Label>
+          </div>
+          {error ? (
+            <p className="text-sm text-destructive" role="alert">
+              {error}
+            </p>
+          ) : null}
           <Button type="submit" className="w-full min-h-11" disabled={loading}>
             {loading ? "Creating account..." : "Register and send magic link"}
           </Button>

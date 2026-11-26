@@ -168,11 +168,16 @@ export async function findUploadUses(): Promise<Map<string, UploadUse[]>> {
   const [lessons, modules] = await Promise.all([
     prisma.lesson.findMany({
       where: {
-        OR: [{ videoUrl: { contains: UPLOADS_PATH } }, { resourceUrl: { contains: UPLOADS_PATH } }],
+        OR: [
+          { videoUrl: { contains: UPLOADS_PATH } },
+          { captionsUrl: { contains: UPLOADS_PATH } },
+          { resourceUrl: { contains: UPLOADS_PATH } },
+        ],
       },
       select: {
         title: true,
         videoUrl: true,
+        captionsUrl: true,
         resourceUrl: true,
         module: { select: { course } },
       },

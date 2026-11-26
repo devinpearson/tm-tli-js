@@ -41,8 +41,11 @@ describe("authorized", () => {
     expect(authorize("/api/cron/reminders")).toBe(true);
   });
 
-  test("the root redirects to the dashboard or to login", () => {
-    expect(redirectPath(authorize("/"))).toBe("/login");
+  test("the root is the landing page when signed out and the dashboard when signed in", () => {
+    // Signed out: the landing page itself.
+    expect(authorize("/")).toBe(true);
+    expect(authorize("/terms")).toBe(true);
+    expect(authorize("/privacy")).toBe(true);
     expect(redirectPath(authorize("/", "LEARNER"))).toBe("/dashboard");
   });
 

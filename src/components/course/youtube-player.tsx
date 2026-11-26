@@ -65,6 +65,9 @@ type YouTubePlayerProps = {
   initialPlayedSeconds: number;
   initialMaxPosition: number;
   onProgressUpdate?: (percent: number) => void;
+  /** Whether the lesson (and the course) already counted as complete; see useVideoProgress. */
+  initialCompleted?: boolean;
+  initialCourseCompleted?: boolean;
   /** False in an admin preview of an unpublished course; see useVideoProgress. */
   trackProgress?: boolean;
 };
@@ -77,6 +80,8 @@ export function YouTubePlayer({
   initialPlayedSeconds,
   initialMaxPosition,
   onProgressUpdate,
+  initialCompleted = false,
+  initialCourseCompleted = false,
   trackProgress = true,
 }: YouTubePlayerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -90,14 +95,20 @@ export function YouTubePlayer({
     stopTicking,
     recordTimeupdate,
     saveProblem,
+    justCompleted,
   } = useVideoProgress({
     lessonId,
     durationSeconds,
     initialPlayedSeconds,
     initialMaxPosition,
     onProgressUpdate,
+    initialCompleted,
+    initialCourseCompleted,
     trackProgress,
   });
+  // Where playback starts, as first rendered: a refresh of the page's data (when the lesson is
+  // completed) mustn't re-create the player and jump back.
+  const [startAt] = useState(initialPosition);
 
   // maxPositionRef is a ref from useVideoProgress: read while polling, never a reason to re-create
   // the player.
@@ -140,7 +151,7 @@ export function YouTubePlayer({
             rel: 0,
             playsinline: 1,
             modestbranding: 1,
-            start: Math.floor(initialPosition),
+            start: Math.floor(startAt),
           },
           events: {
             // Watch time is wall-clock time, so the video stays at normal speed. YouTube's speed
@@ -185,7 +196,7 @@ export function YouTubePlayer({
       playerRef.current = null;
       mount.remove();
     };
-  }, [flushProgress, initialPosition, recordTimeupdate, startTicking, stopTicking, youtubeId]);
+  }, [flushProgress, recordTimeupdate, startAt, startTicking, stopTicking, youtubeId]);
 
   return (
     <div className="space-y-3">
@@ -205,9 +216,9 @@ export function YouTubePlayer({
           <span className="text-muted-foreground">Lesson progress</span>
           <span className="font-medium">{percent}%</span>
         </div>
-        <Progress value={percent} />
+        <Progress value={percent} aria-label="Lesson progress" />
       </div>
-      <PlayerNotices saveProblem={saveProblem} />
+      <PlayerNotices saveProblem={saveProblem} justCompleted={justCompleted} />
       <p className="text-sm text-muted-foreground">
         Turn on captions with the CC button in the YouTube player if available.
       </p>

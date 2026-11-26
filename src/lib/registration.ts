@@ -27,6 +27,41 @@ export type EmailAccountState = {
   memberNumberTaken: boolean;
 };
 
+/** The pending registration's fields that become the User's (createUser in src/lib/auth.ts). */
+export type PendingAccountFields = {
+  name: string;
+  memberNumber: string;
+  clubNumber: string | null;
+  clubName: string | null;
+  district: string | null;
+  division: string | null;
+  area: string | null;
+  officerRole: string | null;
+  termLabel: string | null;
+  termsVersion: string | null;
+  termsAcceptedAt: Date | null;
+};
+
+/**
+ * What the new User copies from its pending registration, including which Terms of Use version
+ * the person agreed to and when (src/lib/legal.ts).
+ */
+export function userFieldsFromPending(pending: PendingAccountFields): PendingAccountFields {
+  return {
+    name: pending.name,
+    memberNumber: pending.memberNumber,
+    clubNumber: pending.clubNumber,
+    clubName: pending.clubName,
+    district: pending.district,
+    division: pending.division,
+    area: pending.area,
+    officerRole: pending.officerRole,
+    termLabel: pending.termLabel,
+    termsVersion: pending.termsVersion,
+    termsAcceptedAt: pending.termsAcceptedAt,
+  };
+}
+
 export function isPendingFresh(pending: PendingSummary | null, now: Date): boolean {
   return !!pending && now.getTime() - pending.updatedAt.getTime() <= PENDING_REGISTRATION_TTL_MS;
 }

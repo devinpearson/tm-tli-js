@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getClientIp } from "@/lib/client-ip";
 import { getClub, resolveClubSelection } from "@/lib/clubs";
+import { CONSENT_REQUIRED_MESSAGE, termsAcceptance } from "@/lib/legal";
+import { logger } from "@/lib/logger";
 import { prisma } from "@/lib/prisma";
 import { createRateLimiter, RATE_LIMITS } from "@/lib/rate-limit";
 import { PENDING_REGISTRATION_CLEANUP_MS } from "@/lib/registration";
@@ -21,6 +23,9 @@ const registerSchema = z.object({
   district: z.string().max(10, "District is too long").optional(),
   officerRole: z.string().optional(),
   termLabel: z.string().optional(),
+  // The "I agree to the Terms of Use and have read the Privacy notice" checkbox. It's about the
+  // request, not about who is registered, so refusing it doesn't break the uniform answers.
+  acceptTerms: z.literal(true, CONSENT_REQUIRED_MESSAGE),
 });
 
 export async function POST(request: Request) {
@@ -64,6 +69,8 @@ export async function POST(request: Request) {
         ...club.fields,
         officerRole: data.officerRole?.trim() || null,
         termLabel: data.termLabel?.trim() || null,
+        // Copied to the User when the emailed link is used (createUser in src/lib/auth.ts).
+        ...termsAcceptance(new Date(now)),
       };
       await prisma.$transaction([
         prisma.pendingRegistration.deleteMany({
@@ -76,6 +83,10 @@ export async function POST(request: Request) {
           update: details,
         }),
       ]);
+      logger.info("Registration pending", {
+        route: "/api/register",
+        clubNumber: details.clubNumber ?? null,
+      });
     }
 
     return NextResponse.json({
@@ -90,7 +101,7 @@ export async function POST(request: Request) {
       );
     }
 
-    console.error("Registration error:", error);
+    logger.error("Registration failed", { route: "/api/register", method: "POST", error });
     return NextResponse.json({ error: "Unable to create account." }, { status: 500 });
   }
 }

@@ -48,7 +48,7 @@ export function getTimeZone(value: string | undefined = process.env.TLI_TIME_ZON
   const timeZone = value?.trim();
   if (!timeZone) return DEFAULT_TIME_ZONE;
   if (!isValidTimeZone(timeZone)) {
-    console.warn(`TLI_TIME_ZONE "${timeZone}" is not a known time zone; using UTC.`);
+    logger.warn("TLI_TIME_ZONE is not a known time zone; using UTC", { timeZone });
     return DEFAULT_TIME_ZONE;
   }
   return timeZone;
@@ -347,6 +347,7 @@ export function summarizeClubs(rows: ClubRow[]) {
 export { csvCell } from "@/lib/csv";
 
 import { csvCell } from "@/lib/csv";
+import { logger } from "@/lib/logger";
 
 function personLabel(person: TrainedPerson, withRole = false): string {
   const role = withRole && person.officerRole?.trim() ? ` (${person.officerRole.trim()})` : "";
@@ -516,7 +517,7 @@ export function roundSaveFailure(error: unknown): { error: string; status: numbe
   if ((error as { code?: unknown } | null)?.code === "P2034") {
     return { error: "Another round was saved at the same time. Try again.", status: 409 };
   }
-  console.error("Training round save error:", error);
+  logger.error("Saving a training round failed", { error });
   return { error: "Unable to save the round.", status: 500 };
 }
 

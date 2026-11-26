@@ -6,6 +6,7 @@ import type { EmailConfig } from "next-auth/providers/email";
 import { isAdminEmail } from "@/lib/admin";
 import { authConfig } from "@/lib/auth.config";
 import { EMAIL_FROM, sendEmail } from "@/lib/email";
+import { logger } from "@/lib/logger";
 import { prisma } from "@/lib/prisma";
 import {
   buildLinkEmail,
@@ -14,6 +15,7 @@ import {
   linkEmailKind,
   linkUseBlock,
   PENDING_REGISTRATION_TTL_MS,
+  userFieldsFromPending,
 } from "@/lib/registration";
 
 /** What the database says about an email address; see src/lib/registration.ts. */
@@ -53,7 +55,19 @@ const emailProvider: EmailConfig = {
     const siteUrl = process.env.AUTH_URL ?? new URL(url).origin;
     const message = buildLinkEmail(kind, url, siteUrl);
     // Without EMAIL_SERVER (development) this prints the email, link included, to the log.
-    await sendEmail({ to: identifier, ...message });
+    // Nothing logged here includes the address or the link.
+    let delivered: boolean;
+    try {
+      ({ delivered } = await sendEmail({ to: identifier, ...message }));
+    } catch (error) {
+      logger.error("Sign-in email could not be sent", { kind, error });
+      throw error;
+    }
+    if (delivered) {
+      logger.info("Sign-in email sent", { kind });
+    } else if (process.env.NODE_ENV === "production") {
+      logger.warn("EMAIL_SERVER is not set: the sign-in email was not sent", { kind });
+    }
   },
 };
 
@@ -83,21 +97,15 @@ const adapter: Adapter = {
         data: {
           email,
           emailVerified: data.emailVerified ?? new Date(),
-          name: pending.name,
-          memberNumber: pending.memberNumber,
-          clubNumber: pending.clubNumber,
-          clubName: pending.clubName,
-          district: pending.district,
-          division: pending.division,
-          area: pending.area,
-          officerRole: pending.officerRole,
-          termLabel: pending.termLabel,
+          // Profile fields and the Terms of Use version agreed to at registration.
+          ...userFieldsFromPending(pending),
           role: isAdminEmail(email) ? "ADMIN" : "LEARNER",
         },
       });
       await tx.pendingRegistration.delete({ where: { id: pending.id } });
       return created;
     });
+    logger.info("Account created", { userId: user.id, role: user.role });
     return user as AdapterUser;
   },
 };

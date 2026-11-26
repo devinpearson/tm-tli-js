@@ -14,13 +14,16 @@ import { QuizPlayer } from "@/components/course/quiz-player";
 import { VimeoPlayer } from "@/components/course/vimeo-player";
 import { YouTubePlayer } from "@/components/course/youtube-player";
 import { ButtonLink, ExternalButtonLink } from "@/components/ui/button-link";
+import { Progress } from "@/components/ui/progress";
 import { requireAdmin } from "@/lib/admin";
 import { auth } from "@/lib/auth";
 import {
   flattenLessons,
   formatReadingTime,
+  getLearnerCourseState,
   getLockedLessonIds,
   getNextLesson,
+  isLessonComplete,
   readingTimeSeconds,
   withoutReadingText,
 } from "@/lib/courses";
@@ -66,8 +69,12 @@ export default async function LessonPage({
   // Someone who has completed the course isn't held back by lessons added afterwards.
   const completed = await prisma.courseProgress.findUnique({
     where: { userId_courseId: { userId: session.user.id, courseId: course.id } },
-    select: { completedAt: true },
+    select: { status: true, completedAt: true },
   });
+  // Completed stays completed: 100% once the course is completed.
+  const coursePercent = getLearnerCourseState(course, completed, lessonProgressMap).percent;
+  const lessonComplete = isLessonComplete(lessonData, currentProgress, course.minWatchPercent);
+  const courseComplete = !!completed?.completedAt;
   const lockedIds = completed?.completedAt
     ? new Set<string>()
     : getLockedLessonIds(course, lessonProgressMap);
@@ -82,6 +89,19 @@ export default async function LessonPage({
       ? await getQuizStateFor(lessonData, preview ? null : session.user.id)
       : null;
   const isVideo = lessonData.type === "VIDEO";
+  // What every video player gets: where to resume, and whether a save completing the lesson is
+  // news (it then refreshes this page's data, so the lists and Up next catch up).
+  const playerProgress = {
+    lessonId: lessonData.id,
+    durationSeconds: lessonData.durationSeconds,
+    initialPosition: currentProgress?.maxPositionSeconds ?? 0,
+    initialPlayedSeconds: currentProgress?.playedSeconds ?? 0,
+    initialMaxPosition: currentProgress?.maxPositionSeconds ?? 0,
+    initialCompleted: lessonComplete,
+    initialCourseCompleted: courseComplete,
+    trackProgress: !preview,
+  };
+  const transcript = isVideo && !locked ? lessonData.transcript?.trim() : null;
 
   // Sent to the browser for the lesson list: reading text replaced by a same-length stand-in.
   const outlineCourse = withoutReadingText(course);
@@ -102,6 +122,7 @@ export default async function LessonPage({
           lessonProgressMap={lessonProgressMap}
           currentLessonId={lessonId}
           courseSlug={course.slug}
+          coursePercent={coursePercent}
         />
       </div>
 
@@ -168,33 +189,13 @@ export default async function LessonPage({
           ) : lessonData.mediaType === "LOCAL" && lessonData.videoUrl ? (
             <LocalVideoPlayer
               videoUrl={lessonData.videoUrl}
-              lessonId={lessonData.id}
-              durationSeconds={lessonData.durationSeconds}
-              initialPosition={currentProgress?.maxPositionSeconds ?? 0}
-              initialPlayedSeconds={currentProgress?.playedSeconds ?? 0}
-              initialMaxPosition={currentProgress?.maxPositionSeconds ?? 0}
-              trackProgress={!preview}
+              captionsUrl={lessonData.captionsUrl}
+              {...playerProgress}
             />
           ) : lessonData.mediaType === "YOUTUBE" && lessonData.youtubeId ? (
-            <YouTubePlayer
-              youtubeId={lessonData.youtubeId}
-              lessonId={lessonData.id}
-              durationSeconds={lessonData.durationSeconds}
-              initialPosition={currentProgress?.maxPositionSeconds ?? 0}
-              initialPlayedSeconds={currentProgress?.playedSeconds ?? 0}
-              initialMaxPosition={currentProgress?.maxPositionSeconds ?? 0}
-              trackProgress={!preview}
-            />
+            <YouTubePlayer youtubeId={lessonData.youtubeId} {...playerProgress} />
           ) : lessonData.mediaType === "VIMEO" && lessonData.vimeoId ? (
-            <VimeoPlayer
-              vimeoId={lessonData.vimeoId}
-              lessonId={lessonData.id}
-              durationSeconds={lessonData.durationSeconds}
-              initialPosition={currentProgress?.maxPositionSeconds ?? 0}
-              initialPlayedSeconds={currentProgress?.playedSeconds ?? 0}
-              initialMaxPosition={currentProgress?.maxPositionSeconds ?? 0}
-              trackProgress={!preview}
-            />
+            <VimeoPlayer vimeoId={lessonData.vimeoId} {...playerProgress} />
           ) : (
             <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm">
               This lesson is missing a valid video source.
@@ -204,6 +205,20 @@ export default async function LessonPage({
           <div>
             {isVideo || locked ? (
               <h2 className="text-xl font-semibold">{lessonData.title}</h2>
+            ) : null}
+            {transcript ? (
+              <details className="group mt-4 rounded-lg border">
+                <summary className="flex min-h-11 cursor-pointer items-center px-4 py-2 font-medium">
+                  Transcript
+                  <span className="ml-2 text-sm font-normal text-muted-foreground">
+                    <span className="group-open:hidden">Show</span>
+                    <span className="hidden group-open:inline">Hide</span>
+                  </span>
+                </summary>
+                <div className="border-t px-4 py-3">
+                  <MarkdownBody source={transcript} className="max-w-prose" />
+                </div>
+              </details>
             ) : null}
             {lessonData.resourceUrl ? (
               <ExternalButtonLink
@@ -225,8 +240,17 @@ export default async function LessonPage({
           />
         </div>
 
-        <aside>
-          <h3 className="mb-3 hidden font-semibold md:block">Lessons</h3>
+        <aside aria-labelledby="course-lessons-heading">
+          <div className="mb-3 hidden space-y-2 md:block">
+            <h3 id="course-lessons-heading" className="font-semibold">
+              Lessons
+            </h3>
+            <div className="flex justify-between text-sm">
+              <span className="text-muted-foreground">Course progress</span>
+              <span>{coursePercent}%</span>
+            </div>
+            <Progress value={coursePercent} aria-label="Course progress" />
+          </div>
           <LessonOutlineSidebar
             course={outlineCourse}
             lessonProgressMap={lessonProgressMap}

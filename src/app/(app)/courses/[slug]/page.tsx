@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { PreviewBanner } from "@/components/admin/course-editor/preview-banner";
 import { CertificateLink } from "@/components/certificates/certificate-link";
@@ -11,12 +12,13 @@ import { requireAdmin } from "@/lib/admin";
 import { auth } from "@/lib/auth";
 import { changedAfterCompletionLabel } from "@/lib/course-impact";
 import {
-  evaluateCourseCompletion,
   flattenLessons,
   formatStatus,
   getContinueTarget,
   getEstimatedDurationLabel,
   getLearnerCourseState,
+  getOutstandingRequirements,
+  type OutstandingRequirement,
 } from "@/lib/courses";
 import {
   ensureCourseProgress,
@@ -52,16 +54,17 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
   const state = getLearnerCourseState(course, courseProgress, lessonProgressMap);
   const { status, percent, completedAt } = state;
   const continueLesson = getContinueTarget(course, courseProgress, lessonProgressMap);
-  const evaluation = evaluateCourseCompletion(
-    course,
-    lessonProgressMap,
-    courseProgress ?? { totalPlayedSeconds: 0, attestation: null },
-  );
+  // What's still needed to complete it, in the learner's words (empty once completed).
+  const outstanding = getOutstandingRequirements(course, lessonProgressMap, courseProgress);
   // Officer training counts per round: offer to start again once a new round has begun.
   const retakeRound = preview ? null : await getRetakeRound(session.user.id, course.id);
-  const lessonsCompleteExceptAttestation = evaluation.reasons.every((reason) =>
-    reason.includes("attestation"),
-  );
+  const lessonsCompleteExceptAttestation = outstanding.every((item) => item.kind === "attestation");
+  const showAttestation =
+    !preview &&
+    !!courseProgress &&
+    course.requireAttestation &&
+    !courseProgress.completedAt &&
+    lessonsCompleteExceptAttestation;
 
   return (
     <div className="space-y-6">
@@ -80,7 +83,7 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
             <span className="text-muted-foreground">Overall progress</span>
             <span>{percent}%</span>
           </div>
-          <Progress value={percent} />
+          <Progress value={percent} aria-label="Overall progress" />
         </div>
         {continueLesson ? (
           <ButtonLink
@@ -89,6 +92,27 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
           >
             {status === "NOT_STARTED" ? "Start course" : "Continue"}
           </ButtonLink>
+        ) : null}
+        {!state.completed && outstanding.length > 0 ? (
+          <section
+            aria-labelledby="whats-left-heading"
+            className="space-y-2 rounded-lg border bg-muted/30 px-4 py-3"
+          >
+            <h3 id="whats-left-heading" className="text-base font-semibold">
+              What's left to complete this course
+            </h3>
+            <ul className="list-disc space-y-1 pl-5 text-sm">
+              {outstanding.map((item) => (
+                <li key={item.kind === "lesson" ? item.lesson.id : item.kind}>
+                  <RequirementText
+                    item={item}
+                    courseSlug={course.slug}
+                    attestationShown={showAttestation}
+                  />
+                </li>
+              ))}
+            </ul>
+          </section>
         ) : null}
       </div>
 
@@ -101,13 +125,7 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
         />
 
         <aside className="space-y-4">
-          {!preview &&
-          courseProgress &&
-          course.requireAttestation &&
-          !courseProgress.completedAt &&
-          lessonsCompleteExceptAttestation ? (
-            <AttestationForm courseId={course.id} />
-          ) : null}
+          {showAttestation ? <AttestationForm courseId={course.id} /> : null}
           {retakeRound ? <RetakeCard courseId={course.id} roundName={retakeRound} /> : null}
           {courseProgress?.completedAt ? (
             <div className="space-y-3 rounded-lg border border-primary/30 bg-primary/5 px-4 py-3 text-sm">
@@ -140,5 +158,44 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
         </aside>
       </div>
     </div>
+  );
+}
+
+/** One line of "What's left": the lesson's title links to it (unless the order keeps it closed). */
+function RequirementText({
+  item,
+  courseSlug,
+  attestationShown,
+}: {
+  item: OutstandingRequirement;
+  courseSlug: string;
+  attestationShown: boolean;
+}) {
+  if (item.kind === "attestation" && attestationShown) {
+    return (
+      <a href="#attestation" className="font-medium text-primary underline underline-offset-4">
+        {item.text}
+      </a>
+    );
+  }
+  if (item.kind !== "lesson") return <>{item.text}</>;
+  return (
+    <>
+      {item.before}{" "}
+      {item.locked ? (
+        <span className="font-medium">{item.lesson.title}</span>
+      ) : (
+        <Link
+          href={`/courses/${courseSlug}/lessons/${item.lesson.id}`}
+          className="font-medium text-primary underline underline-offset-4"
+        >
+          {item.lesson.title}
+        </Link>
+      )}
+      {item.after}
+      {item.locked ? (
+        <span className="text-muted-foreground"> · unlocks after the lessons before it</span>
+      ) : null}
+    </>
   );
 }

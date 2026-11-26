@@ -5,6 +5,7 @@ import { auth } from "@/lib/auth";
 import { completeCourse } from "@/lib/completions";
 import { ATTESTATION_VERSION } from "@/lib/constants";
 import { evaluateCourseCompletion, flattenLessons } from "@/lib/courses";
+import { logger } from "@/lib/logger";
 import { prisma } from "@/lib/prisma";
 
 const attestationSchema = z.object({
@@ -107,7 +108,12 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Invalid request" }, { status: 400 });
     }
 
-    console.error("Attestation error:", error);
+    logger.error("Attestation failed", {
+      route: "/api/attestation",
+      method: "POST",
+      userId: session.user.id,
+      error,
+    });
     return NextResponse.json({ error: "Unable to submit attestation" }, { status: 500 });
   }
 }

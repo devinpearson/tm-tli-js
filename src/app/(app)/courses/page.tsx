@@ -95,7 +95,7 @@ function CourseCard({ item }: { item: Item }) {
             <span className="text-muted-foreground">Progress</span>
             <span>{state.percent}%</span>
           </div>
-          <Progress value={state.percent} />
+          <Progress value={state.percent} aria-label={`${course.title} progress`} />
         </div>
         <ButtonLink href={`/courses/${course.slug}`} className="w-full">
           View course

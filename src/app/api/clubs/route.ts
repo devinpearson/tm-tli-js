@@ -9,6 +9,7 @@ import {
   isClubNumberQuery,
   searchClubs,
 } from "@/lib/clubs";
+import { logger } from "@/lib/logger";
 import { createRateLimiter } from "@/lib/rate-limit";
 
 // Public (the register page uses it before there is a session), so limited per client IP. The
@@ -17,6 +18,7 @@ import { createRateLimiter } from "@/lib/rate-limit";
 // In memory: see src/lib/rate-limit.ts.
 const CLUB_SEARCH_PER_IP = { limit: 60, windowMs: 60 * 1000 };
 const clubSearchLimiter = createRateLimiter(CLUB_SEARCH_PER_IP);
+const log = logger.child({ route: "/api/clubs", method: "GET" });
 
 const querySchema = z
   .string({ error: "Enter a club name or number." })
@@ -49,13 +51,13 @@ export async function GET(request: Request) {
     return NextResponse.json({ clubs }, { headers: { "Cache-Control": "private, max-age=60" } });
   } catch (error) {
     if (error instanceof ClubLookupUnavailableError) {
-      console.warn("Club search unavailable:", error.message);
+      log.warn("Club search unavailable", { error });
       return NextResponse.json(
         { error: "Club search is unavailable right now." },
         { status: 503, headers: { "Retry-After": "30" } },
       );
     }
-    console.error("Club search error:", error);
+    log.error("Club search failed", { error });
     return NextResponse.json({ error: "Club search failed." }, { status: 500 });
   }
 }

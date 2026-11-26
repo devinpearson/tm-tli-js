@@ -148,10 +148,11 @@ export function AddLessonForm({
       <h4 className="font-medium">Add lesson</h4>
       <Hint>
         Choose the module, the kind of lesson and its title. A video: pick where it's hosted and
-        paste its link (the duration is read from the video when it can be). A reading: write its
-        text in Markdown. A quiz: set the pass mark and attempts, then write the questions in the
-        lesson once it's added. New lessons are required and go to the end of the module; drag them,
-        or use Move up and Move down, to reorder them.
+        paste its link (the duration is read from the video when it can be); captions and a
+        transcript can be added once it's added. A reading: write its text in Markdown. A quiz: set
+        the pass mark and attempts, then write the questions in the lesson once it's added. New
+        lessons are required and go to the end of the module; drag them, or use Move up and Move
+        down, to reorder them.
       </Hint>
       <div className="grid gap-3 md:grid-cols-2">
         <select
