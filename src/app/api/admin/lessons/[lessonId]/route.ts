@@ -1,16 +1,17 @@
-import { LessonMediaType } from "@prisma/client";
+import { LessonMediaType, Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { requireAdmin } from "@/lib/admin";
 import { auth } from "@/lib/auth";
-import { parseYouTubeId } from "@/lib/lesson-media";
+import { MAX_DURATION_SECONDS } from "@/lib/course-editing";
+import { parseVimeoId, parseYouTubeId } from "@/lib/lesson-media";
 import { prisma } from "@/lib/prisma";
 import { isBlankOrSafeUrl, safeUrlError } from "@/lib/safe-url";
 
 const lessonSchema = z
   .object({
-    title: z.string().min(1, "Lesson title is required").optional(),
+    title: z.string().trim().min(1, "Lesson title is required").optional(),
     mediaType: z.nativeEnum(LessonMediaType).optional(),
     vimeoId: z.string().nullable().optional(),
     youtubeId: z.string().nullable().optional(),
@@ -20,16 +21,25 @@ const lessonSchema = z
       .refine(isBlankOrSafeUrl, safeUrlError("Video URL"))
       .nullable()
       .optional(),
-    durationSeconds: z.number().int().min(0).optional(),
+    durationSeconds: z
+      .number("The duration must be a number of seconds.")
+      .int("The duration must be whole seconds.")
+      .min(0, "The duration can't be negative.")
+      .max(MAX_DURATION_SECONDS, "That duration is longer than 24 hours.")
+      .optional(),
     sortOrder: z.number().int().optional(),
     required: z.boolean().optional(),
     resourceUrl: z
       .string()
       .trim()
-      .refine(isBlankOrSafeUrl, safeUrlError("File URL"))
+      .refine(isBlankOrSafeUrl, safeUrlError("Lesson link"))
       .nullable()
       .optional(),
-    resourceLabel: z.string().nullable().optional(),
+    resourceLabel: z
+      .string()
+      .max(120, "Keep the link label under 120 characters.")
+      .nullable()
+      .optional(),
   })
   .superRefine((data, ctx) => {
     if (data.mediaType === LessonMediaType.VIMEO && !data.vimeoId?.trim()) {
@@ -45,6 +55,14 @@ const lessonSchema = z
         code: z.ZodIssueCode.custom,
         message: "YouTube link or ID is required for YouTube lessons",
         path: ["youtubeId"],
+      });
+    }
+
+    if (data.vimeoId?.trim() && !parseVimeoId(data.vimeoId)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "That isn't a Vimeo video link or ID",
+        path: ["vimeoId"],
       });
     }
 
@@ -85,7 +103,9 @@ export async function PATCH(
       data: {
         ...(data.title !== undefined ? { title: data.title } : {}),
         ...(data.mediaType !== undefined ? { mediaType: data.mediaType } : {}),
-        ...(data.vimeoId !== undefined ? { vimeoId: data.vimeoId } : {}),
+        ...(data.vimeoId !== undefined
+          ? { vimeoId: data.vimeoId ? parseVimeoId(data.vimeoId) : null }
+          : {}),
         ...(data.youtubeId !== undefined
           ? { youtubeId: data.youtubeId ? parseYouTubeId(data.youtubeId) : null }
           : {}),
@@ -94,7 +114,9 @@ export async function PATCH(
         ...(data.sortOrder !== undefined ? { sortOrder: data.sortOrder } : {}),
         ...(data.required !== undefined ? { required: data.required } : {}),
         ...(data.resourceUrl !== undefined ? { resourceUrl: data.resourceUrl || null } : {}),
-        ...(data.resourceLabel !== undefined ? { resourceLabel: data.resourceLabel } : {}),
+        ...(data.resourceLabel !== undefined
+          ? { resourceLabel: data.resourceLabel?.trim() || null }
+          : {}),
       },
     });
 
@@ -105,6 +127,9 @@ export async function PATCH(
         { error: error.issues[0]?.message ?? "Invalid lesson data" },
         { status: 400 },
       );
+    }
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+      return NextResponse.json({ error: "This lesson no longer exists." }, { status: 404 });
     }
     return NextResponse.json({ error: "Unable to update lesson" }, { status: 500 });
   }
@@ -120,6 +145,7 @@ export async function DELETE(
   }
 
   const { lessonId } = await params;
-  await prisma.lesson.delete({ where: { id: lessonId } });
+  // deleteMany: a lesson already deleted (in another tab) is not an error.
+  await prisma.lesson.deleteMany({ where: { id: lessonId } });
   return NextResponse.json({ success: true });
 }

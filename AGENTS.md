@@ -28,8 +28,12 @@ For example: `middleware.ts` is now `src/proxy.ts` (Next.js 16 renamed the conve
 
 ## Definition of done
 
-1. `bun run ci` passes (type-check, `biome check`, unit tests).
-2. New logic has unit tests (`*.test.ts` next to the code, `bun:test`).
+1. `bun run ci` passes (type-check, `biome check`, unit tests), and so does `bun run test:db`
+   (route handlers against PostgreSQL: `TEST_DATABASE_URL=postgresql://tli:tli@127.0.0.1:5434/tli_test`,
+   database created once with `docker exec tli-dev-db-1 createdb -U tli tli_test`; see README).
+2. New logic has unit tests (`*.test.ts` next to the code, `bun:test`). Rules that depend on the
+   database or a route's answers get a test in `tests/db/*.dbtest.ts` (helpers in
+   `tests/db/helpers.ts`; `signIn(user)` sets what `auth()` returns).
 3. Schema changes come with a migration.
 4. Deployment changes keep [scripts/docker-smoke-test.sh](scripts/docker-smoke-test.sh) passing and
    [deploy/README.md](deploy/README.md) accurate.

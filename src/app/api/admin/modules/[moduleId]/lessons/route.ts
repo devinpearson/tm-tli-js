@@ -4,22 +4,28 @@ import { z } from "zod";
 
 import { requireAdmin } from "@/lib/admin";
 import { auth } from "@/lib/auth";
-import { parseYouTubeId } from "@/lib/lesson-media";
+import { MAX_DURATION_SECONDS } from "@/lib/course-editing";
+import { parseVimeoId, parseYouTubeId } from "@/lib/lesson-media";
 import { prisma } from "@/lib/prisma";
 import { isBlankOrSafeUrl, safeUrlError } from "@/lib/safe-url";
 
 const lessonSchema = z
   .object({
-    title: z.string().min(1, "Lesson title is required"),
+    title: z.string().trim().min(1, "Lesson title is required"),
     mediaType: z.nativeEnum(LessonMediaType),
     vimeoId: z.string().optional(),
     youtubeId: z.string().optional(),
     videoUrl: z.string().trim().refine(isBlankOrSafeUrl, safeUrlError("Video URL")).optional(),
-    durationSeconds: z.number().int().min(0).optional(),
+    durationSeconds: z
+      .number("The duration must be a number of seconds.")
+      .int("The duration must be whole seconds.")
+      .min(0, "The duration can't be negative.")
+      .max(MAX_DURATION_SECONDS, "That duration is longer than 24 hours.")
+      .optional(),
     sortOrder: z.number().int().optional(),
     required: z.boolean().optional(),
-    resourceUrl: z.string().trim().refine(isBlankOrSafeUrl, safeUrlError("File URL")).optional(),
-    resourceLabel: z.string().optional(),
+    resourceUrl: z.string().trim().refine(isBlankOrSafeUrl, safeUrlError("Lesson link")).optional(),
+    resourceLabel: z.string().max(120, "Keep the link label under 120 characters.").optional(),
   })
   .superRefine((data, ctx) => {
     if (data.mediaType === LessonMediaType.VIMEO && !data.vimeoId?.trim()) {
@@ -35,6 +41,14 @@ const lessonSchema = z
         code: z.ZodIssueCode.custom,
         message: "YouTube link or ID is required for YouTube lessons",
         path: ["youtubeId"],
+      });
+    }
+
+    if (data.vimeoId?.trim() && !parseVimeoId(data.vimeoId)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "That isn't a Vimeo video link or ID",
+        path: ["vimeoId"],
       });
     }
 
@@ -76,7 +90,10 @@ export async function POST(
         moduleId,
         title: data.title,
         mediaType: data.mediaType,
-        vimeoId: data.mediaType === LessonMediaType.VIMEO ? (data.vimeoId ?? null) : null,
+        vimeoId:
+          data.mediaType === LessonMediaType.VIMEO && data.vimeoId
+            ? parseVimeoId(data.vimeoId)
+            : null,
         youtubeId:
           data.mediaType === LessonMediaType.YOUTUBE && data.youtubeId
             ? parseYouTubeId(data.youtubeId)
@@ -86,7 +103,7 @@ export async function POST(
         sortOrder: data.sortOrder ?? count,
         required: data.required ?? true,
         resourceUrl: data.resourceUrl || null,
-        resourceLabel: data.resourceLabel || null,
+        resourceLabel: data.resourceLabel?.trim() || null,
       },
     });
 

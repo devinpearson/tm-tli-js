@@ -92,13 +92,37 @@ Admins can still use the learner dashboard to complete their own training.
 
 - `bun run dev` — development server
 - `bun run build` — production build
-- `bun run ci` — type-check, Biome check and unit tests (what CI runs before deploying)
+- `bun run ci` — type-check, Biome check and unit tests (no database needed)
 - `bun run check:fix` — apply Biome lint fixes and formatting
 - `bun test` — unit tests (`src/**/*.test.ts`)
+- `bun run test:db` — route tests against PostgreSQL (`tests/db/*.dbtest.ts`); see below
 - `bun run db:up` / `db:down` — start or stop the local PostgreSQL
 - `bun run db:migrate` — create/apply migrations in development (`prisma migrate dev`)
 - `bun run db:seed` — seed the sample course
 - `bun run db:studio` — inspect the database
+
+## Database tests
+
+`tests/db/*.dbtest.ts` call the route handlers (`POST(request, { params })`) against a real
+PostgreSQL: registration, progress and watch credit, attestation, completions, retakes,
+certificate PDFs, unsubscribe and the admin users and reports APIs. They need a separate database
+whose name contains `test`, because every table is emptied before each test; anything else is
+refused.
+
+```bash
+bun run db:up
+docker exec tli-dev-db-1 createdb -U tli tli_test   # once
+TEST_DATABASE_URL=postgresql://tli:tli@127.0.0.1:5434/tli_test bun run test:db
+```
+
+`test:db` ([scripts/test-db.ts](scripts/test-db.ts)) applies the migrations to that database, then
+runs `bun test` with [tests/db/setup.ts](tests/db/setup.ts) preloaded. The preload points
+`DATABASE_URL` at it and replaces what leaves the process: `auth()` (tests pick the session with
+`signIn(user)`), the clubs lookup, email sending and Next.js request-only APIs. Extra arguments go
+to `bun test`, e.g. `bun run test:db -t "sequence"` or `bun run test:db ./tests/db/admin.dbtest.ts`.
+
+The `.dbtest.ts` suffix keeps them out of plain `bun test`. Pull requests run both in
+`.github/workflows/quality.yml`; pushes to `main` run them in `deploy.yml` before building.
 
 ## Deployment
 

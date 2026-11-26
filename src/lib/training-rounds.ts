@@ -420,7 +420,10 @@ export async function listRounds() {
 export async function getRetakeRound(userId: string, courseId: string) {
   const prisma = await db();
   const [course, progress, completions, rounds] = await Promise.all([
-    prisma.course.findUnique({ where: { id: courseId }, select: { officerTraining: true } }),
+    prisma.course.findUnique({
+      where: { id: courseId },
+      select: { officerTraining: true, published: true },
+    }),
     prisma.courseProgress.findUnique({
       where: { userId_courseId: { userId, courseId } },
       select: { completedAt: true },
@@ -435,7 +438,8 @@ export async function getRetakeRound(userId: string, courseId: string) {
   const timeZone = getTimeZone();
   const round = currentRound(rounds, new Date(), timeZone);
   const eligible = canRetake({
-    officerTraining: course?.officerTraining ?? false,
+    // An unpublished course can't be retaken: learners can't open it.
+    officerTraining: (course?.published && course.officerTraining) ?? false,
     completed: Boolean(progress?.completedAt),
     completionDates: completions.map((completion) => completion.completedAt),
     round,

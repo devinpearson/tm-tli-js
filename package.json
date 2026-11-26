@@ -13,6 +13,7 @@
     "check": "biome check .",
     "check:fix": "biome check --write .",
     "test": "bun test",
+    "test:db": "bun scripts/test-db.ts",
     "ci": "bun run type-check && bun run check && bun run test",
     "postinstall": "prisma generate",
     "db:up": "docker compose -f compose.dev.yml up -d --wait",

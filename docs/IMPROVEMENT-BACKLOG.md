@@ -169,6 +169,16 @@ the learner's club and role) written by `completeCourse` in `src/lib/completions
 
 ## Wave 3: building courses
 
+**Status, 26 November 2026: 3.2 and 3.3 are done. 3.1 is next and will store uploads on a Docker
+volume on the server (decided 26 November 2026). 3.4, 3.5 and 3.6 build on the split editor.**
+
+- 3.3: the editor is split into `src/components/admin/course-editor/`. Everything saves itself
+  (fields on blur, checkboxes and ordering at once), with a per-section saved state. Modules and
+  courses can be deleted (audited), modules and lessons reordered by drag, keys or buttons, and
+  admins can preview drafts (no progress recorded, attestation and retake refused).
+- 3.2: durations are read from Vimeo (oEmbed via the server), YouTube (hidden player) and MP4
+  files, shown as m:ss and still editable.
+
 ### 3.1 Uploads instead of files baked into the image (L)
 
 - **Problem:** local videos and downloads must be placed in `public/`, which is part of the
@@ -177,14 +187,14 @@ the learner's club and role) written by `completeCourse` in `src/lib/completions
   URL, and serve video with range requests. Update `deploy/compose.yml`, `deploy/README.md` and
   the editor hints that currently tell admins to copy files into `public/`.
 
-### 3.2 Fill in lesson duration automatically (S)
+### 3.2 Fill in lesson duration automatically (S) — done
 
 - **Problem:** duration is typed by hand in seconds and a lesson with 0 can never be completed.
 - **Do:** read it from the video when the admin enters the link: Vimeo oEmbed, the YouTube player
   API's `getDuration()`, and MP4 metadata. Keep the field editable, in minutes and seconds.
 - **Conflicts:** `course-editor.tsx`.
 
-### 3.3 Finish the editor (M)
+### 3.3 Finish the editor (M) — done
 
 - **Problem:** modules can't be deleted or reordered and courses can't be deleted from the UI
   (the APIs exist); lessons have `resourceUrl` and `resourceLabel` columns with no fields to set
@@ -258,7 +268,13 @@ the learner's club and role) written by `completeCourse` in `src/lib/completions
 
 ## Wave 5: engineering safety net
 
-### 5.1 API tests against a real database (M)
+**Status, 26 November 2026: 5.1 and 5.3 are done.** `bun run test:db` runs 48 route tests against
+a separate PostgreSQL database (`tests/db/`); `quality.yml` runs `ci` and the database tests on
+pull requests, and the deploy workflow's check job runs them too (neither workflow has run on
+GitHub yet: the repo has no remote). Not yet covered by database tests: Auth.js account creation,
+profile, club search, the reminder cron, rounds and clubs admin, and the course editor routes.
+
+### 5.1 API tests against a real database (M) — done
 
 - **Problem:** the 44 unit tests cover pure logic only. No route handler is tested, and the
   deploy workflow's check job has no database.
@@ -272,7 +288,7 @@ the learner's club and role) written by `completeCourse` in `src/lib/completions
   the logged magic link, watch a local lesson to completion, attest, and see the completion in
   the admin report; plus an admin building a course.
 
-### 5.3 A pull-request check (S)
+### 5.3 A pull-request check (S) — done
 
 - **Problem:** `bun run ci` only runs on pushes to `main`, as part of the deploy.
 - **Do:** a `quality.yml` workflow for pull requests, as tm-scrapper and reports have.

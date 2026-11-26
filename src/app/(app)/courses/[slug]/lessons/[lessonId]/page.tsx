@@ -1,11 +1,13 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
+import { PreviewBanner } from "@/components/admin/course-editor/preview-banner";
 import { LessonOutlineSheet, UpNextLink } from "@/components/course/lesson-outline-sheet";
 import { LocalVideoPlayer } from "@/components/course/local-video-player";
 import { VimeoPlayer } from "@/components/course/vimeo-player";
 import { YouTubePlayer } from "@/components/course/youtube-player";
 import { ButtonLink, ExternalButtonLink } from "@/components/ui/button-link";
+import { requireAdmin } from "@/lib/admin";
 import { auth } from "@/lib/auth";
 import { flattenLessons, getLockedLessonIds, getNextLesson } from "@/lib/courses";
 import {
@@ -27,10 +29,17 @@ export default async function LessonPage({
   const lessonData = await getLessonWithCourse(lessonId);
   if (!lessonData) notFound();
 
-  const course = lessonData.module.course;
-  if (course.slug !== slug || !course.published) notFound();
+  const found = lessonData.module.course;
+  if (found.slug !== slug) notFound();
+  // Admins can preview a draft; for everyone else it doesn't exist.
+  const preview = !found.published;
+  if (preview && !(await requireAdmin(session))) notFound();
+  // Nothing is recorded in preview (the progress API refuses unpublished courses), so the order
+  // can't be enforced: every lesson stays open.
+  const course = preview ? { ...found, enforceSequence: false } : found;
 
-  await ensureCourseProgress(session.user.id, course);
+  // A preview doesn't enrol the admin, so reports don't count them as a learner.
+  if (!preview) await ensureCourseProgress(session.user.id, course);
 
   const lessonIds = flattenLessons(course).map((lesson) => lesson.id);
   const lessonProgressList = await getUserLessonProgress(session.user.id, lessonIds);
@@ -48,6 +57,7 @@ export default async function LessonPage({
 
   return (
     <div className="space-y-6">
+      {preview ? <PreviewBanner courseId={course.id} /> : null}
       <div className="flex items-center gap-2 text-sm">
         <Link href={`/courses/${course.slug}`} className="text-primary">
           {course.title}
@@ -81,6 +91,7 @@ export default async function LessonPage({
               initialPosition={currentProgress?.maxPositionSeconds ?? 0}
               initialPlayedSeconds={currentProgress?.playedSeconds ?? 0}
               initialMaxPosition={currentProgress?.maxPositionSeconds ?? 0}
+              trackProgress={!preview}
             />
           ) : lessonData.mediaType === "YOUTUBE" && lessonData.youtubeId ? (
             <YouTubePlayer
@@ -90,6 +101,7 @@ export default async function LessonPage({
               initialPosition={currentProgress?.maxPositionSeconds ?? 0}
               initialPlayedSeconds={currentProgress?.playedSeconds ?? 0}
               initialMaxPosition={currentProgress?.maxPositionSeconds ?? 0}
+              trackProgress={!preview}
             />
           ) : lessonData.mediaType === "VIMEO" && lessonData.vimeoId ? (
             <VimeoPlayer
@@ -99,6 +111,7 @@ export default async function LessonPage({
               initialPosition={currentProgress?.maxPositionSeconds ?? 0}
               initialPlayedSeconds={currentProgress?.playedSeconds ?? 0}
               initialMaxPosition={currentProgress?.maxPositionSeconds ?? 0}
+              trackProgress={!preview}
             />
           ) : (
             <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm">

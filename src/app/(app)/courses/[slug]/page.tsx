@@ -1,4 +1,5 @@
 import { notFound, redirect } from "next/navigation";
+import { PreviewBanner } from "@/components/admin/course-editor/preview-banner";
 import { CertificateLink } from "@/components/certificates/certificate-link";
 import { AttestationForm } from "@/components/course/attestation-form";
 import { CourseOutline } from "@/components/course/course-outline";
@@ -6,6 +7,7 @@ import { RetakeCard } from "@/components/course/retake-card";
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button-link";
 import { Progress } from "@/components/ui/progress";
+import { requireAdmin } from "@/lib/admin";
 import { auth } from "@/lib/auth";
 import {
   computeCoursePercent,
@@ -18,6 +20,7 @@ import {
 import {
   ensureCourseProgress,
   getCourseBySlug,
+  getUserCourseProgress,
   getUserLessonProgress,
   mapLessonProgress,
 } from "@/lib/queries";
@@ -28,28 +31,42 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
   if (!session?.user?.id) redirect("/login");
 
   const { slug } = await params;
-  const course = await getCourseBySlug(slug);
-  if (!course?.published) notFound();
+  const found = await getCourseBySlug(slug);
+  if (!found) notFound();
+  // Admins can preview a draft; for everyone else it doesn't exist.
+  const preview = !found.published;
+  if (preview && !(await requireAdmin(session))) notFound();
+  // Nothing is recorded in preview, so the order can't be enforced: every lesson stays open.
+  const course = preview ? { ...found, enforceSequence: false } : found;
 
   const lessonIds = flattenLessons(course).map((lesson) => lesson.id);
   const lessonProgressList = await getUserLessonProgress(session.user.id, lessonIds);
   const lessonProgressMap = mapLessonProgress(lessonProgressList);
-  const courseProgress = await ensureCourseProgress(session.user.id, course);
+  // A preview doesn't enrol the admin: no progress row is created, so reports don't count them.
+  const courseProgress = preview
+    ? await getUserCourseProgress(session.user.id, course.id)
+    : await ensureCourseProgress(session.user.id, course);
+  const status = courseProgress?.status ?? "NOT_STARTED";
   const percent = computeCoursePercent(course, lessonProgressMap);
   const continueLesson = getContinueTarget(course, courseProgress, lessonProgressMap);
-  const evaluation = evaluateCourseCompletion(course, lessonProgressMap, courseProgress);
+  const evaluation = evaluateCourseCompletion(
+    course,
+    lessonProgressMap,
+    courseProgress ?? { totalPlayedSeconds: 0, attestation: null },
+  );
   // Officer training counts per round: offer to start again once a new round has begun.
-  const retakeRound = await getRetakeRound(session.user.id, course.id);
+  const retakeRound = preview ? null : await getRetakeRound(session.user.id, course.id);
   const lessonsCompleteExceptAttestation = evaluation.reasons.every((reason) =>
     reason.includes("attestation"),
   );
 
   return (
     <div className="space-y-6">
+      {preview ? <PreviewBanner courseId={course.id} /> : null}
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="text-2xl font-semibold tracking-tight">{course.title}</h2>
-          <Badge variant="secondary">{formatStatus(courseProgress.status)}</Badge>
+          <Badge variant="secondary">{preview ? "Preview" : formatStatus(status)}</Badge>
         </div>
         {course.objectives ? <p className="text-muted-foreground">{course.objectives}</p> : null}
         <p className="text-sm text-muted-foreground">
@@ -67,7 +84,7 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
             href={`/courses/${course.slug}/lessons/${continueLesson.id}`}
             className="w-full md:w-auto"
           >
-            {courseProgress.status === "NOT_STARTED" ? "Start course" : "Continue"}
+            {status === "NOT_STARTED" ? "Start course" : "Continue"}
           </ButtonLink>
         ) : null}
       </div>
@@ -80,13 +97,15 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
         />
 
         <aside className="space-y-4">
-          {course.requireAttestation &&
+          {!preview &&
+          courseProgress &&
+          course.requireAttestation &&
           !courseProgress.completedAt &&
           lessonsCompleteExceptAttestation ? (
             <AttestationForm courseId={course.id} />
           ) : null}
           {retakeRound ? <RetakeCard courseId={course.id} roundName={retakeRound} /> : null}
-          {courseProgress.completedAt ? (
+          {courseProgress?.completedAt ? (
             <div className="space-y-3 rounded-lg border border-primary/30 bg-primary/5 px-4 py-3 text-sm">
               <p>
                 Completed on{" "}

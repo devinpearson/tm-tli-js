@@ -16,6 +16,8 @@ type LocalVideoPlayerProps = {
   initialPlayedSeconds: number;
   initialMaxPosition: number;
   onProgressUpdate?: (percent: number) => void;
+  /** False in an admin preview of an unpublished course; see useVideoProgress. */
+  trackProgress?: boolean;
 };
 
 export function LocalVideoPlayer({
@@ -26,6 +28,7 @@ export function LocalVideoPlayer({
   initialPlayedSeconds,
   initialMaxPosition,
   onProgressUpdate,
+  trackProgress = true,
 }: LocalVideoPlayerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const {
@@ -42,6 +45,7 @@ export function LocalVideoPlayer({
     initialPlayedSeconds,
     initialMaxPosition,
     onProgressUpdate,
+    trackProgress,
   });
 
   useEffect(() => {

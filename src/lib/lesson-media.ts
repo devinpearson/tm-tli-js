@@ -17,9 +17,9 @@ export const MEDIA_SOURCES: Record<LessonMediaType, MediaSource> = {
   VIMEO: {
     field: "vimeoId",
     name: "Vimeo",
-    inputLabel: "Vimeo video ID",
-    placeholder: "Vimeo video ID (e.g. 123456789)",
-    hint: "The number at the end of the video's Vimeo link: for vimeo.com/123456789 enter 123456789. The video must allow embedding.",
+    inputLabel: "Vimeo link or video ID",
+    placeholder: "https://vimeo.com/123456789 or 123456789",
+    hint: "Paste the video's Vimeo link, or the number at the end of it: for vimeo.com/123456789 enter 123456789. The video must allow embedding.",
   },
   YOUTUBE: {
     field: "youtubeId",
@@ -73,6 +73,30 @@ export function parseYouTubeId(input: string): string | null {
   }
 
   return candidate && YOUTUBE_ID.test(candidate) ? candidate : null;
+}
+
+const VIMEO_ID = /^\d{1,12}$/;
+const VIMEO_HOSTS = new Set(["vimeo.com", "www.vimeo.com", "player.vimeo.com"]);
+
+/**
+ * Reads the numeric video ID from a Vimeo link (vimeo.com/123, player.vimeo.com/video/123,
+ * vimeo.com/channels/staffpicks/123) or a bare ID. Returns null when the input isn't one.
+ */
+export function parseVimeoId(input: string): string | null {
+  const value = input.trim();
+  if (VIMEO_ID.test(value)) return value;
+
+  let url: URL;
+  try {
+    url = new URL(/^https?:\/\//i.test(value) ? value : `https://${value}`);
+  } catch {
+    return null;
+  }
+  if (!VIMEO_HOSTS.has(url.hostname.toLowerCase())) return null;
+
+  // The video ID is the first all-digits part of the path.
+  const candidate = url.pathname.split("/").find((part) => VIMEO_ID.test(part));
+  return candidate ?? null;
 }
 
 /** The video reference for the lesson's current media type, or "" when it's missing. */

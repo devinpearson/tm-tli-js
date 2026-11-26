@@ -65,6 +65,8 @@ type YouTubePlayerProps = {
   initialPlayedSeconds: number;
   initialMaxPosition: number;
   onProgressUpdate?: (percent: number) => void;
+  /** False in an admin preview of an unpublished course; see useVideoProgress. */
+  trackProgress?: boolean;
 };
 
 export function YouTubePlayer({
@@ -75,6 +77,7 @@ export function YouTubePlayer({
   initialPlayedSeconds,
   initialMaxPosition,
   onProgressUpdate,
+  trackProgress = true,
 }: YouTubePlayerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<YTPlayer | null>(null);
@@ -93,6 +96,7 @@ export function YouTubePlayer({
     initialPlayedSeconds,
     initialMaxPosition,
     onProgressUpdate,
+    trackProgress,
   });
 
   // maxPositionRef is a ref from useVideoProgress: read while polling, never a reason to re-create

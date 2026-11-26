@@ -96,11 +96,9 @@ export function CourseList({ courses }: { courses: CourseListItem[] }) {
                 <ButtonLink href={`/admin/courses/${course.id}`} variant="outline">
                   Manage
                 </ButtonLink>
-                {course.published ? (
-                  <ButtonLink href={`/courses/${course.slug}`} variant="secondary">
-                    Preview
-                  </ButtonLink>
-                ) : null}
+                <ButtonLink href={`/courses/${course.slug}`} variant="secondary">
+                  {course.published ? "View" : "Preview"}
+                </ButtonLink>
               </div>
             </div>
           </CardHeader>

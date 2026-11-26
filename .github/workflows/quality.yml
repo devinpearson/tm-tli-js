@@ -1,0 +1,72 @@
+name: Quality
+
+# Pull requests only: deploy.yml runs the same checks again before deploying main.
+# Locally: `bun run ci` and `bun run test:db` (see README.md).
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer commit on the same branch or PR supersedes an in-progress run.
+concurrency:
+  group: quality-${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Type-check, Biome, unit and database tests
+    runs-on: ubuntu-latest
+    # A hung job otherwise runs for GitHub's 6-hour default.
+    timeout-minutes: 15
+
+    # Throwaway PostgreSQL for `bun run test:db`, which empties every table. Same image as
+    # compose.dev.yml and production.
+    services:
+      postgres:
+        image: postgres:16.15-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: tli_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d tli_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      # postinstall runs `prisma generate`, which needs a DATABASE_URL to load prisma.config.ts but
+      # never connects (as in the Dockerfile). test:db points DATABASE_URL at TEST_DATABASE_URL.
+      DATABASE_URL: postgresql://build:build@127.0.0.1:5432/build
+      # The name must contain "test": the suite refuses any other database.
+      TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/tli_test
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Cache Bun downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Type-check, lint and unit tests
+        run: bun run ci
+
+      - name: Database tests
+        run: bun run test:db

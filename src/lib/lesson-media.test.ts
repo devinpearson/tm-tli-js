@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { mediaValue, parseYouTubeId } from "./lesson-media";
+import { mediaValue, parseVimeoId, parseYouTubeId } from "./lesson-media";
 
 describe("parseYouTubeId", () => {
   const id = "dQw4w9WgXcQ";
@@ -43,4 +43,25 @@ describe("mediaValue", () => {
     expect(mediaValue({ ...lesson, mediaType: "LOCAL" })).toBe("/videos/a.mp4");
     expect(mediaValue({ ...lesson, youtubeId: null, mediaType: "YOUTUBE" })).toBe("");
   });
+});
+
+describe("parseVimeoId", () => {
+  test.each([
+    ["123456789", "123456789"],
+    [" 123456789 ", "123456789"],
+    ["https://vimeo.com/123456789", "123456789"],
+    ["vimeo.com/123456789", "123456789"],
+    ["https://www.vimeo.com/123456789?share=copy", "123456789"],
+    ["https://player.vimeo.com/video/123456789", "123456789"],
+    ["https://vimeo.com/channels/staffpicks/123456789", "123456789"],
+  ])("reads the ID from %s", (input, expected) => {
+    expect(parseVimeoId(input)).toBe(expected);
+  });
+
+  test.each(["", "abc", "https://youtube.com/123456789", "https://vimeo.com/about", "12 34"])(
+    "refuses %p",
+    (input) => {
+      expect(parseVimeoId(input)).toBeNull();
+    },
+  );
 });

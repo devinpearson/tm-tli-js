@@ -15,6 +15,8 @@ type VimeoPlayerProps = {
   initialPlayedSeconds: number;
   initialMaxPosition: number;
   onProgressUpdate?: (percent: number) => void;
+  /** False in an admin preview of an unpublished course; see useVideoProgress. */
+  trackProgress?: boolean;
 };
 
 export function VimeoPlayer({
@@ -25,6 +27,7 @@ export function VimeoPlayer({
   initialPlayedSeconds,
   initialMaxPosition,
   onProgressUpdate,
+  trackProgress = true,
 }: VimeoPlayerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<Player | null>(null);
@@ -42,6 +45,7 @@ export function VimeoPlayer({
     initialPlayedSeconds,
     initialMaxPosition,
     onProgressUpdate,
+    trackProgress,
   });
 
   // maxPositionRef is a ref from useVideoProgress: read at seek time, never a reason to re-create the player.

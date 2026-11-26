@@ -11,6 +11,11 @@ type UseVideoProgressOptions = {
   initialPlayedSeconds: number;
   initialMaxPosition: number;
   onProgressUpdate?: (percent: number) => void;
+  /**
+   * False in an admin's preview of an unpublished course: nothing is sent (the progress API
+   * refuses drafts anyway) and seeking isn't limited.
+   */
+  trackProgress?: boolean;
 };
 
 /**
@@ -39,8 +44,9 @@ export function useVideoProgress({
   initialPlayedSeconds,
   initialMaxPosition,
   onProgressUpdate,
+  trackProgress = true,
 }: UseVideoProgressOptions) {
-  const maxPositionRef = useRef(initialMaxPosition);
+  const maxPositionRef = useRef(trackProgress ? initialMaxPosition : Number.POSITIVE_INFINITY);
   const playedSecondsRef = useRef(initialPlayedSeconds);
   const lastSentAtRef = useRef(0);
   const pendingDeltaRef = useRef(0);
@@ -130,6 +136,7 @@ export function useVideoProgress({
 
   const flushProgress = useCallback(
     async (currentPosition: number, force = false) => {
+      if (!trackProgress) return;
       if (force) {
         accumulateElapsed(MAX_CREDIT_PER_REQUEST_SECONDS);
       }
@@ -238,7 +245,14 @@ export function useVideoProgress({
       saveQueueRef.current = saveQueueRef.current.then(save, save);
       await saveQueueRef.current;
     },
-    [accumulateElapsed, keepForLater, lessonId, onProgressUpdate, scheduleTrailingSave],
+    [
+      accumulateElapsed,
+      keepForLater,
+      lessonId,
+      onProgressUpdate,
+      scheduleTrailingSave,
+      trackProgress,
+    ],
   );
 
   useEffect(() => {

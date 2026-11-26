@@ -17,6 +17,9 @@ export const AUDIT_PAGE_SIZE = 50;
 export const AUDIT_ACTIONS = {
   progressReset: "progress.reset",
   userRole: "user.role",
+  // Written by the course editor's delete routes (EDITOR_AUDIT_ACTIONS in src/lib/course-editing.ts).
+  courseDelete: "course.delete",
+  moduleDelete: "module.delete",
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
@@ -24,6 +27,8 @@ export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
 export const AUDIT_ACTION_LABELS: Record<string, string> = {
   [AUDIT_ACTIONS.progressReset]: "Progress reset",
   [AUDIT_ACTIONS.userRole]: "Role change",
+  [AUDIT_ACTIONS.courseDelete]: "Course deleted",
+  [AUDIT_ACTIONS.moduleDelete]: "Module deleted",
 };
 
 export function auditActionLabel(action: string): string {

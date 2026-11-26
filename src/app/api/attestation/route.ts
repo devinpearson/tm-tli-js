@@ -32,7 +32,8 @@ export async function POST(request: Request) {
       },
     });
 
-    if (!course) {
+    // A draft can't be completed, even by an admin previewing it.
+    if (!course?.published) {
       return NextResponse.json({ error: "Course not found" }, { status: 404 });
     }
 
@@ -67,11 +68,15 @@ export async function POST(request: Request) {
       attestation: null,
     });
 
-    if (withoutAttestation.reasons.some((reason) => !reason.includes("attestation"))) {
+    // The attestation itself is what's being submitted, so it isn't one of the reasons to report.
+    const outstanding = withoutAttestation.reasons.filter(
+      (reason) => !reason.includes("attestation"),
+    );
+    if (outstanding.length > 0) {
       return NextResponse.json(
         {
           error: "Complete all required lessons before attesting.",
-          reasons: withoutAttestation.reasons,
+          reasons: outstanding,
         },
         { status: 400 },
       );
