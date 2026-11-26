@@ -17,6 +17,15 @@ enum CourseProgressStatus {
   COMPLETED
 }
 
+/// What a lesson asks of the learner. VIDEO uses mediaType and the video fields; READING shows
+/// `body` (Markdown) and is complete when the learner marks it read; QUIZ is complete when an
+/// attempt scores at least passPercent.
+enum LessonType {
+  VIDEO
+  READING
+  QUIZ
+}
+
 enum LessonMediaType {
   VIMEO
   YOUTUBE
@@ -52,6 +61,8 @@ model User {
   lessonProgress  LessonProgress[]
   completions     CourseCompletion[]
   auditEntries    AuditLog[] @relation("AuditActor")
+  uploads         Upload[]
+  quizAttempts    QuizAttempt[]
 }
 
 model Account {
@@ -102,6 +113,9 @@ model Course {
   enforceSequence       Boolean  @default(false)
   /// Completions count towards club officer training rounds (TrainingRound).
   officerTraining       Boolean  @default(false)
+  /// Officer roles (OFFICER_ROLES in src/lib/constants.ts) the course is meant for. Empty means
+  /// everyone. Learners still see every published course; matching ones are recommended first.
+  targetRoles           String[] @default([])
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 
@@ -131,6 +145,13 @@ model Lesson {
   id              String          @id @default(cuid())
   moduleId        String
   title           String
+  type            LessonType      @default(VIDEO)
+  /// READING: the text, in Markdown. QUIZ: optional introduction shown before the questions.
+  body            String?
+  /// QUIZ: the score needed to pass, 1-100.
+  passPercent     Int             @default(80)
+  /// QUIZ: attempts allowed; null means unlimited.
+  maxAttempts     Int?
   mediaType       LessonMediaType @default(VIMEO)
   vimeoId         String?
   youtubeId       String?
@@ -145,6 +166,8 @@ model Lesson {
 
   module         Module           @relation(fields: [moduleId], references: [id], onDelete: Cascade)
   lessonProgress LessonProgress[]
+  questions      QuizQuestion[]
+  quizAttempts   QuizAttempt[]
 
   @@index([moduleId])
 }
@@ -282,4 +305,71 @@ model AuditLog {
 
   @@index([createdAt])
   @@index([targetUserId])
+}
+
+/// A file an admin uploaded (lesson video, module or lesson download). The bytes live on the
+/// uploads volume (UPLOADS_DIR, see src/lib/uploads.ts) under storedName; the app serves them at
+/// /uploads/<storedName>, which is what lesson and module URL fields store.
+model Upload {
+  id           String   @id @default(cuid())
+  /// Random name on disk and in the URL; never the uploader's file name.
+  storedName   String   @unique
+  originalName String
+  contentType  String
+  sizeBytes    Int
+  uploadedById String?
+  createdAt    DateTime @default(now())
+
+  uploadedBy User? @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+}
+
+/// A question in a QUIZ lesson. With allowMultiple the learner picks every correct option;
+/// otherwise exactly one option is correct.
+model QuizQuestion {
+  id            String   @id @default(cuid())
+  lessonId      String
+  prompt        String
+  /// Shown after an attempt, to explain the right answer.
+  explanation   String?
+  allowMultiple Boolean  @default(false)
+  sortOrder     Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  lesson  Lesson       @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  options QuizOption[]
+
+  @@index([lessonId])
+}
+
+model QuizOption {
+  id         String  @id @default(cuid())
+  questionId String
+  text       String
+  correct    Boolean @default(false)
+  sortOrder  Int     @default(0)
+
+  question QuizQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@index([questionId])
+}
+
+/// One submitted attempt at a quiz. `answers` records the option ids chosen per question id, as
+/// they were when submitted, so later edits to the quiz don't rewrite history.
+model QuizAttempt {
+  id           String   @id @default(cuid())
+  userId       String
+  lessonId     String
+  scorePercent Int
+  passed       Boolean
+  answers      Json
+  createdAt    DateTime @default(now())
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@index([userId, lessonId])
+  @@index([lessonId])
 }

@@ -15,23 +15,99 @@ export function flattenLessons(course: CourseWithContent): Lesson[] {
     .flatMap((module) => module.lessons.slice().sort((a, b) => a.sortOrder - b.sortOrder));
 }
 
-export function getLessonPercent(
-  lesson: Lesson,
-  progress?: Pick<LessonProgress, "playedSeconds"> | null,
-): number {
+/** The lesson fields the completion rules read. */
+type LessonRule = Pick<Lesson, "type" | "durationSeconds">;
+
+/** What the completion rules read from a learner's LessonProgress. */
+type ProgressRule = { playedSeconds: number; completed?: boolean };
+
+/**
+ * A lesson's percent, as it counts towards the course percent.
+ *
+ * - VIDEO: the share of the video watched (playedSeconds / durationSeconds), at most 100; 0 when
+ *   the duration isn't set.
+ * - READING and QUIZ: 100 once complete (marked read; passed), otherwise 0. A quiz's best score
+ *   is kept in LessonProgress.percentComplete for display, but doesn't count here.
+ *
+ * sqlLessonPercent in src/lib/reports.ts (the report's SQL) must give the same answer.
+ */
+export function getLessonPercent(lesson: LessonRule, progress?: ProgressRule | null): number {
+  if (lesson.type !== "VIDEO") return progress?.completed ? 100 : 0;
   if (!lesson.durationSeconds) return 0;
   const played = progress?.playedSeconds ?? 0;
   return Math.min(100, Math.round((played / lesson.durationSeconds) * 100));
 }
 
+/**
+ * Whether a lesson is done. Completed stays completed: once LessonProgress.completed is set it
+ * stays done whatever changes. Otherwise a VIDEO is done when the watch requirement is met;
+ * a READING lesson only when marked read, and a QUIZ only when passed (both set `completed`).
+ */
 export function isLessonComplete(
-  lesson: Lesson,
-  progress: Pick<LessonProgress, "playedSeconds" | "completed"> | null | undefined,
+  lesson: LessonRule,
+  progress: ProgressRule | null | undefined,
   minWatchPercent: number,
 ): boolean {
   if (!progress) return false;
   if (progress.completed) return true;
+  if (lesson.type !== "VIDEO") return false;
   return getLessonPercent(lesson, progress) >= minWatchPercent;
+}
+
+/** Why a required lesson still holds the course back, in the learner's words. */
+export function lessonOutstandingReason(lesson: Pick<Lesson, "type" | "title">): string {
+  switch (lesson.type) {
+    case "READING":
+      return `Lesson "${lesson.title}" hasn't been marked as read.`;
+    case "QUIZ":
+      return `Quiz "${lesson.title}" hasn't been passed.`;
+    default:
+      return `Lesson "${lesson.title}" has not met the watch requirement.`;
+  }
+}
+
+/** Reading speed used for a reading lesson's estimated time. */
+export const READING_WORDS_PER_MINUTE = 200;
+
+/** Words in a Markdown text, ignoring the Markdown syntax around them. */
+export function countWords(markdown: string | null | undefined): number {
+  if (!markdown) return 0;
+  const text = markdown
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/[#>*_`~|-]/g, " ");
+  return text.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
+}
+
+/**
+ * Estimated reading time in seconds: words at 200 words a minute, rounded up to a whole minute
+ * (so a short text reads as "1 minute", not "18 seconds"); 0 for an empty text.
+ */
+export function readingTimeSeconds(markdown: string | null | undefined): number {
+  const words = countWords(markdown);
+  if (words === 0) return 0;
+  return Math.ceil(words / READING_WORDS_PER_MINUTE) * 60;
+}
+
+/** "4 min read". */
+export function formatReadingTime(seconds: number): string {
+  return `${Math.max(1, Math.round(seconds / 60))} min read`;
+}
+
+/** What a quiz adds to a course's estimated time: two minutes, however many questions. */
+export const QUIZ_ESTIMATE_SECONDS = 120;
+
+/**
+ * A lesson's share of the course's estimated time: a video's duration, a reading lesson's
+ * reading time (readingTimeSeconds), or QUIZ_ESTIMATE_SECONDS for a quiz.
+ */
+export function getLessonEstimateSeconds(
+  lesson: Pick<Lesson, "type" | "durationSeconds" | "body">,
+) {
+  if (lesson.type === "READING") return readingTimeSeconds(lesson.body);
+  if (lesson.type === "QUIZ") return QUIZ_ESTIMATE_SECONDS;
+  return lesson.durationSeconds;
 }
 
 export function computeCoursePercent(
@@ -62,7 +138,7 @@ export function evaluateCourseCompletion(
   for (const lesson of requiredLessons) {
     const progress = lessonProgressMap.get(lesson.id);
     if (!isLessonComplete(lesson, progress, course.minWatchPercent)) {
-      reasons.push(`Lesson "${lesson.title}" has not met the watch requirement.`);
+      reasons.push(lessonOutstandingReason(lesson));
     }
   }
 
@@ -117,7 +193,7 @@ export function getContinueTarget(
 }
 
 export function getCourseDurationSeconds(course: CourseWithContent): number {
-  return flattenLessons(course).reduce((sum, lesson) => sum + lesson.durationSeconds, 0);
+  return flattenLessons(course).reduce((sum, lesson) => sum + getLessonEstimateSeconds(lesson), 0);
 }
 
 export function formatEstimatedDuration(seconds: number): string {
@@ -183,4 +259,122 @@ export function getLockedLessonIds(
     }
   }
   return locked;
+}
+
+export type LearnerCourseState = {
+  status: CourseProgress["status"];
+  /** 100 once completed, whatever was added to the course since. */
+  percent: number;
+  completed: boolean;
+  completedAt: Date | null;
+  /**
+   * Required lessons a learner who already completed the course hasn't met, because they were
+   * added (or made required, or the watch requirement went up) after the completion. Empty for
+   * anyone who hasn't completed it: for them these are simply lessons still to do.
+   */
+  changedSinceCompletion: Lesson[];
+};
+
+/**
+ * Where a learner stands in a course, as every learner page shows it. Completed stays completed:
+ * once CourseProgress.completedAt is set the course shows Completed and 100%, even if a required
+ * lesson was added or a rule raised afterwards. Only learners who haven't finished are measured
+ * against the course as it is now.
+ */
+export function getLearnerCourseState(
+  course: CourseWithContent,
+  courseProgress: Pick<CourseProgress, "status" | "completedAt"> | null | undefined,
+  lessonProgressMap: Map<string, LessonProgress>,
+): LearnerCourseState {
+  const completedAt = courseProgress?.completedAt ?? null;
+  if (completedAt) {
+    const changedSinceCompletion = flattenLessons(course).filter(
+      (lesson) =>
+        lesson.required &&
+        !isLessonComplete(lesson, lessonProgressMap.get(lesson.id), course.minWatchPercent),
+    );
+    return {
+      status: "COMPLETED",
+      percent: 100,
+      completed: true,
+      completedAt,
+      changedSinceCompletion,
+    };
+  }
+  return {
+    // A row can't say COMPLETED without completedAt (completeCourse sets both, a retake clears
+    // both), but if one ever did, the percent below would contradict it: go by completedAt.
+    status:
+      courseProgress?.status && courseProgress.status !== "COMPLETED"
+        ? courseProgress.status
+        : courseProgress
+          ? "IN_PROGRESS"
+          : "NOT_STARTED",
+    percent: computeCoursePercent(course, lessonProgressMap),
+    completed: false,
+    completedAt: null,
+    changedSinceCompletion: [],
+  };
+}
+
+/** "Video", "Reading" or "Quiz". */
+export function lessonTypeLabel(type: Lesson["type"]): string {
+  return type === "READING" ? "Reading" : type === "QUIZ" ? "Quiz" : "Video";
+}
+
+/**
+ * What's shown after the type next to a lesson in the outline: the video's duration ("4m 30s"),
+ * the reading time ("3 min read"), or the quiz's pass mark ("pass mark 80%").
+ */
+export function lessonLengthLabel(
+  lesson: Pick<Lesson, "type" | "durationSeconds" | "body" | "passPercent">,
+) {
+  if (lesson.type === "READING") return formatReadingTime(readingTimeSeconds(lesson.body));
+  if (lesson.type === "QUIZ") return `pass mark ${lesson.passPercent}%`;
+  return formatDuration(lesson.durationSeconds);
+}
+
+/**
+ * A lesson's status in the outline. VIDEO: "Completed", "40% watched" or "Not started".
+ * READING: "Read" or "Not started". QUIZ: "Passed 85%", "Best 60%, not passed yet" or
+ * "Not started" (the best score is LessonProgress.percentComplete).
+ */
+export function lessonStatusLabel(
+  lesson: Pick<Lesson, "type" | "durationSeconds">,
+  progress:
+    | Pick<LessonProgress, "playedSeconds" | "completed" | "percentComplete">
+    | null
+    | undefined,
+  minWatchPercent: number,
+): string {
+  const complete = isLessonComplete(lesson, progress, minWatchPercent);
+  if (lesson.type === "READING") return complete ? "Read" : "Not started";
+  if (lesson.type === "QUIZ") {
+    if (!progress) return "Not started";
+    return complete
+      ? `Passed ${progress.percentComplete}%`
+      : `Best ${progress.percentComplete}%, not passed yet`;
+  }
+  if (complete) return "Completed";
+  const percent = getLessonPercent(lesson, progress);
+  return percent === 0 ? "Not started" : `${percent}% watched`;
+}
+
+/**
+ * The course as the lesson outline needs it in the browser: reading lessons keep a stand-in body
+ * with the same number of words (so reading times stay right) instead of their text, so a locked
+ * or unopened reading isn't sent to the page.
+ */
+export function withoutReadingText<T extends CourseWithContent>(course: T): T {
+  return {
+    ...course,
+    modules: course.modules.map((module) => ({
+      ...module,
+      lessons: module.lessons.map((lesson) =>
+        lesson.type === "READING" && lesson.body
+          ? { ...lesson, body: "word ".repeat(countWords(lesson.body)).trim() }
+          : lesson,
+      ),
+    })),
+  };
 }

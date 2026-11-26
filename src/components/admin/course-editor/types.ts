@@ -1,10 +1,28 @@
-import type { LessonMediaType } from "@prisma/client";
+import type { LessonMediaType, LessonType } from "@prisma/client";
 
 import type { CourseImpact } from "@/lib/course-editing";
+
+export type QuizOptionRecord = { id: string; text: string; correct: boolean; sortOrder: number };
+
+export type QuestionRecord = {
+  id: string;
+  prompt: string;
+  explanation: string | null;
+  allowMultiple: boolean;
+  sortOrder: number;
+  options: QuizOptionRecord[];
+};
 
 export type LessonRecord = {
   id: string;
   title: string;
+  type: LessonType;
+  /** READING: the Markdown text. QUIZ: the optional introduction. */
+  body: string | null;
+  passPercent: number;
+  maxAttempts: number | null;
+  /** QUIZ only; empty for other lessons. */
+  questions: QuestionRecord[];
   mediaType: LessonMediaType;
   vimeoId: string | null;
   youtubeId: string | null;
@@ -38,6 +56,8 @@ export type CourseSettings = {
   requireAttestation: boolean;
   enforceSequence: boolean;
   officerTraining: boolean;
+  /** Officer roles the course is recommended for; empty means everyone. */
+  targetRoles: string[];
 };
 
 export type CourseRecord = CourseSettings & { modules: ModuleRecord[] };

@@ -7,7 +7,7 @@
  * No database access here, so the tests run without DATABASE_URL.
  */
 
-import type { CourseProgressStatus } from "@prisma/client";
+import type { CourseProgressStatus, LessonType } from "@prisma/client";
 
 import { canonicalClubNumber } from "@/lib/clubs";
 import { formatStatus } from "@/lib/courses";
@@ -109,7 +109,11 @@ export function paginate(total: number, page: number, pageSize = REPORT_PAGE_SIZ
 
 /**
  * One lesson's percent exactly as the report's SQL computes it, written out step by step so the
- * tests can hold it against getLessonPercent in src/lib/courses.ts:
+ * tests can hold it against getLessonPercent in src/lib/courses.ts.
+ *
+ * READING and QUIZ lessons: 100 when LessonProgress.completed (marked read; passed), else 0.
+ *
+ * VIDEO lessons:
  *
  *   x = playedSeconds::float8 / durationSeconds::float8 * 100   (same IEEE double operations)
  *   round(x) = floor(x) + (x - floor(x) >= 0.5 ? 1 : 0)        (JavaScript's Math.round:
@@ -118,7 +122,13 @@ export function paginate(total: number, page: number, pageSize = REPORT_PAGE_SIZ
  *
  * Postgres' own round(float8) rounds halves to even, which is why the SQL spells this out.
  */
-export function sqlLessonPercent(playedSeconds: number, durationSeconds: number): number {
+export function sqlLessonPercent(
+  type: LessonType,
+  playedSeconds: number,
+  durationSeconds: number,
+  completed = false,
+): number {
+  if (type !== "VIDEO") return completed ? 100 : 0;
   if (durationSeconds === 0) return 0;
   const x = (playedSeconds / durationSeconds) * 100;
   const floor = Math.floor(x);
@@ -195,7 +205,10 @@ export function toReportRow(row: ReportDbRow): ReportRow {
     courseTitle: row.courseTitle,
     status: row.status,
     statusLabel: formatStatus(row.status),
-    percent: coursePercentFromTotals(Number(row.lessonPercentSum), Number(row.requiredLessons)),
+    // Completed stays completed: lessons added afterwards don't lower a finished learner's percent.
+    percent: row.completedAt
+      ? 100
+      : coursePercentFromTotals(Number(row.lessonPercentSum), Number(row.requiredLessons)),
     lastActivity: new Date(row.lastActivity).toISOString(),
     completedAt: completedAt ? new Date(completedAt).toISOString() : null,
     timesCompleted: Number(row.timesCompleted),

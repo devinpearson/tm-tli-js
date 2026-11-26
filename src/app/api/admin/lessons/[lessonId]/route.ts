@@ -1,4 +1,4 @@
-import { LessonMediaType, Prisma } from "@prisma/client";
+import { LessonMediaType, LessonType, Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -6,12 +6,23 @@ import { requireAdmin } from "@/lib/admin";
 import { auth } from "@/lib/auth";
 import { MAX_DURATION_SECONDS } from "@/lib/course-editing";
 import { parseVimeoId, parseYouTubeId } from "@/lib/lesson-media";
+import {
+  lessonBodySchema,
+  maxAttemptsSchema,
+  passPercentSchema,
+  LESSON_TYPE_LOCKED_MESSAGE as TYPE_LOCKED_MESSAGE,
+} from "@/lib/lesson-schema";
 import { prisma } from "@/lib/prisma";
 import { isBlankOrSafeUrl, safeUrlError } from "@/lib/safe-url";
 
 const lessonSchema = z
   .object({
     title: z.string().trim().min(1, "Lesson title is required").optional(),
+    /** Only while no learner has progress or a quiz attempt on the lesson. */
+    type: z.nativeEnum(LessonType).optional(),
+    body: lessonBodySchema.optional(),
+    passPercent: passPercentSchema.optional(),
+    maxAttempts: maxAttemptsSchema.optional(),
     mediaType: z.nativeEnum(LessonMediaType).optional(),
     vimeoId: z.string().nullable().optional(),
     youtubeId: z.string().nullable().optional(),
@@ -98,10 +109,30 @@ export async function PATCH(
     const body = await request.json();
     const data = lessonSchema.parse(body);
 
+    if (data.type !== undefined) {
+      const current = await prisma.lesson.findUnique({
+        where: { id: lessonId },
+        select: { type: true, _count: { select: { lessonProgress: true, quizAttempts: true } } },
+      });
+      if (!current) {
+        return NextResponse.json({ error: "This lesson no longer exists." }, { status: 404 });
+      }
+      if (
+        current.type !== data.type &&
+        current._count.lessonProgress + current._count.quizAttempts > 0
+      ) {
+        return NextResponse.json({ error: TYPE_LOCKED_MESSAGE }, { status: 409 });
+      }
+    }
+
     const lesson = await prisma.lesson.update({
       where: { id: lessonId },
       data: {
         ...(data.title !== undefined ? { title: data.title } : {}),
+        ...(data.type !== undefined ? { type: data.type } : {}),
+        ...(data.body !== undefined ? { body: data.body?.trim() || null } : {}),
+        ...(data.passPercent !== undefined ? { passPercent: data.passPercent } : {}),
+        ...(data.maxAttempts !== undefined ? { maxAttempts: data.maxAttempts } : {}),
         ...(data.mediaType !== undefined ? { mediaType: data.mediaType } : {}),
         ...(data.vimeoId !== undefined
           ? { vimeoId: data.vimeoId ? parseVimeoId(data.vimeoId) : null }

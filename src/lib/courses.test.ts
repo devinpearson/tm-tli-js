@@ -4,15 +4,23 @@ import type { CourseProgress, Lesson, LessonProgress } from "@prisma/client";
 import {
   type CourseWithContent,
   computeCoursePercent,
+  countWords,
   evaluateCourseCompletion,
   flattenLessons,
   formatEstimatedDuration,
   getContinueTarget,
+  getCourseDurationSeconds,
   getEstimatedDurationLabel,
+  getLearnerCourseState,
   getLessonPercent,
   getLockedLessonIds,
   getNextLesson,
   isLessonComplete,
+  lessonLengthLabel,
+  lessonStatusLabel,
+  QUIZ_ESTIMATE_SECONDS,
+  readingTimeSeconds,
+  withoutReadingText,
 } from "./courses";
 
 const now = new Date("2026-11-26T00:00:00Z");
@@ -22,6 +30,10 @@ function lesson(id: string, overrides: Partial<Lesson> = {}): Lesson {
     id,
     moduleId: "m1",
     title: `Lesson ${id}`,
+    type: "VIDEO",
+    body: null,
+    passPercent: 80,
+    maxAttempts: null,
     mediaType: "LOCAL",
     vimeoId: null,
     youtubeId: null,
@@ -63,6 +75,7 @@ function course(overrides: Partial<CourseWithContent> = {}): CourseWithContent {
     requireAttestation: true,
     enforceSequence: false,
     officerTraining: false,
+    targetRoles: [],
     createdAt: now,
     updatedAt: now,
     modules: [
@@ -238,5 +251,191 @@ describe("getLockedLessonIds", () => {
   test("lessons the learner already started stay open", () => {
     const map = new Map([["c", progress("c", 10)]]);
     expect(getLockedLessonIds(sequenced(), map).size).toBe(0);
+  });
+});
+
+describe("getLearnerCourseState", () => {
+  const completedAt = new Date("2026-11-20T00:00:00Z");
+
+  test("not started without a progress row", () => {
+    expect(getLearnerCourseState(course(), null, new Map())).toEqual({
+      status: "NOT_STARTED",
+      percent: 0,
+      completed: false,
+      completedAt: null,
+      changedSinceCompletion: [],
+    });
+  });
+
+  test("in progress is measured against the course as it is now", () => {
+    const state = getLearnerCourseState(
+      course(),
+      courseProgress({ status: "IN_PROGRESS" }),
+      new Map([["b", progress("b", 100)]]),
+    );
+    expect(state).toMatchObject({ status: "IN_PROGRESS", percent: 50, completed: false });
+  });
+
+  test("completed stays completed at 100% after a required lesson is added", () => {
+    const added = lesson("d", { createdAt: new Date("2026-11-25T00:00:00Z") });
+    const changed = course();
+    changed.modules[0].lessons.push(added);
+    const state = getLearnerCourseState(
+      changed,
+      courseProgress({ status: "COMPLETED", completedAt }),
+      new Map([
+        ["b", progress("b", 100)],
+        ["c", progress("c", 100)],
+      ]),
+    );
+    expect(state.status).toBe("COMPLETED");
+    expect(state.percent).toBe(100);
+    expect(state.completed).toBe(true);
+    expect(state.completedAt).toEqual(completedAt);
+    expect(state.changedSinceCompletion.map((item) => item.id)).toEqual(["d"]);
+    // Without the protection the same learner would be at 67%.
+    expect(
+      computeCoursePercent(
+        changed,
+        new Map([
+          ["b", progress("b", 100)],
+          ["c", progress("c", 100)],
+        ]),
+      ),
+    ).toBe(67);
+  });
+
+  test("a raised watch requirement doesn't undo a completion either", () => {
+    const state = getLearnerCourseState(
+      course({ minWatchPercent: 100 }),
+      courseProgress({ status: "COMPLETED", completedAt }),
+      new Map([
+        ["b", progress("b", 95)],
+        ["c", progress("c", 100)],
+      ]),
+    );
+    expect(state).toMatchObject({ status: "COMPLETED", percent: 100 });
+    expect(state.changedSinceCompletion.map((item) => item.id)).toEqual(["b"]);
+  });
+
+  test("a COMPLETED status without completedAt is treated as in progress", () => {
+    const state = getLearnerCourseState(
+      course(),
+      courseProgress({ status: "COMPLETED", completedAt: null }),
+      new Map(),
+    );
+    expect(state).toMatchObject({ status: "IN_PROGRESS", completed: false, percent: 0 });
+  });
+});
+
+function typedCourse(lessons: Lesson[], overrides: Partial<CourseWithContent> = {}) {
+  const base = course(overrides);
+  return { ...base, modules: [{ ...base.modules[1], lessons }] };
+}
+
+describe("reading and quiz lessons", () => {
+  const reading = lesson("r", { type: "READING", body: "Some words.", durationSeconds: 0 });
+  const quiz = lesson("q", { type: "QUIZ", durationSeconds: 0 });
+
+  test("count 100 only once completed (read; passed), whatever was played", () => {
+    for (const item of [reading, quiz]) {
+      expect(getLessonPercent(item, null)).toBe(0);
+      expect(getLessonPercent(item, progress(item.id, 500))).toBe(0);
+      expect(getLessonPercent(item, progress(item.id, 0, true))).toBe(100);
+      expect(isLessonComplete(item, progress(item.id, 500), 90)).toBe(false);
+      expect(isLessonComplete(item, progress(item.id, 0, true), 90)).toBe(true);
+      expect(isLessonComplete(item, undefined, 0)).toBe(false);
+    }
+  });
+
+  test("video percent is unchanged: watch time over duration", () => {
+    expect(getLessonPercent(lesson("v"), progress("v", 45))).toBe(45);
+    expect(isLessonComplete(lesson("v"), progress("v", 90), 90)).toBe(true);
+  });
+
+  test("course percent and completion mix the types", () => {
+    const c = typedCourse([lesson("v"), reading, quiz], { requireAttestation: false });
+    const map = new Map([
+      ["v", progress("v", 100)],
+      ["r", progress("r", 0, true)],
+    ]);
+    expect(computeCoursePercent(c, map)).toBe(67);
+    const evaluation = evaluateCourseCompletion(c, map, courseProgress());
+    expect(evaluation.ready).toBe(false);
+    expect(evaluation.reasons).toEqual(['Quiz "Lesson q" hasn\'t been passed.']);
+    map.set("q", progress("q", 0, true));
+    expect(computeCoursePercent(c, map)).toBe(100);
+    expect(evaluateCourseCompletion(c, map, courseProgress()).ready).toBe(true);
+  });
+
+  test("an unread reading explains itself", () => {
+    const c = typedCourse([reading], { requireAttestation: false });
+    expect(evaluateCourseCompletion(c, new Map(), courseProgress()).reasons).toEqual([
+      'Lesson "Lesson r" hasn\'t been marked as read.',
+    ]);
+  });
+
+  test("an unpassed quiz locks what follows; a passed one opens it", () => {
+    const c = typedCourse([quiz, lesson("after", { sortOrder: 1 })], { enforceSequence: true });
+    expect([...getLockedLessonIds(c, new Map())]).toEqual(["after"]);
+    // A failed attempt (a row, not completed) still locks it.
+    expect([...getLockedLessonIds(c, new Map([["q", progress("q", 0)]]))]).toEqual(["after"]);
+    expect(getLockedLessonIds(c, new Map([["q", progress("q", 0, true)]])).size).toBe(0);
+  });
+
+  test("outline labels per type", () => {
+    const passed = { ...progress("q", 0, true), percentComplete: 85 };
+    const failed = { ...progress("q", 0), percentComplete: 60 };
+    expect(lessonStatusLabel(quiz, passed, 90)).toBe("Passed 85%");
+    expect(lessonStatusLabel(quiz, failed, 90)).toBe("Best 60%, not passed yet");
+    expect(lessonStatusLabel(quiz, undefined, 90)).toBe("Not started");
+    expect(lessonStatusLabel(reading, progress("r", 0, true), 90)).toBe("Read");
+    expect(lessonStatusLabel(reading, undefined, 90)).toBe("Not started");
+    expect(lessonStatusLabel(lesson("v"), progress("v", 40), 90)).toBe("40% watched");
+    expect(lessonStatusLabel(lesson("v"), progress("v", 95), 90)).toBe("Completed");
+    expect(lessonStatusLabel(lesson("v"), undefined, 90)).toBe("Not started");
+    expect(lessonLengthLabel(quiz)).toBe("pass mark 80%");
+    expect(lessonLengthLabel(lesson("v", { durationSeconds: 270 }))).toBe("4m 30s");
+    expect(lessonLengthLabel(reading)).toBe("1 min read");
+  });
+});
+
+describe("reading time", () => {
+  test("counts words, not Markdown syntax", () => {
+    expect(countWords("")).toBe(0);
+    expect(countWords(null)).toBe(0);
+    expect(countWords("# Title\n\n- one **two** [three](https://example.com)\n> four")).toBe(5);
+    expect(countWords("```\ncode block words\n```\nafter")).toBe(1);
+  });
+
+  test("words at 200 a minute, rounded up to whole minutes", () => {
+    expect(readingTimeSeconds("")).toBe(0);
+    expect(readingTimeSeconds("word")).toBe(60);
+    expect(readingTimeSeconds(Array(200).fill("word").join(" "))).toBe(60);
+    expect(readingTimeSeconds(Array(201).fill("word").join(" "))).toBe(120);
+    expect(readingTimeSeconds(Array(1000).fill("word").join(" "))).toBe(300);
+  });
+
+  test("the course estimate adds reading time and a fixed time per quiz", () => {
+    const c = typedCourse([
+      lesson("v", { durationSeconds: 90 }),
+      lesson("r", { type: "READING", body: Array(400).fill("w").join(" "), durationSeconds: 999 }),
+      lesson("q", { type: "QUIZ", durationSeconds: 999 }),
+    ]);
+    expect(getCourseDurationSeconds(c)).toBe(90 + 120 + QUIZ_ESTIMATE_SECONDS);
+  });
+});
+
+describe("withoutReadingText", () => {
+  test("drops reading text but keeps its reading time", () => {
+    const body = `# Heading\n\n${"Officers lead by example. ".repeat(100)}`;
+    const original = course();
+    original.modules[0].lessons[0] = lesson("r", { type: "READING", body });
+    const stripped = withoutReadingText(original);
+    const strippedBody = stripped.modules[0].lessons[0].body ?? "";
+    expect(strippedBody).not.toContain("Officers");
+    expect(readingTimeSeconds(strippedBody)).toBe(readingTimeSeconds(body));
+    expect(original.modules[0].lessons[0].body).toBe(body);
+    expect(stripped.modules[1].lessons[0]).toBe(original.modules[1].lessons[0]);
   });
 });

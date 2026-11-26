@@ -10,6 +10,7 @@ import {
   rate,
   startOfUtcWeek,
   summariseCourses,
+  summariseQuizzes,
   weeklyCompletionSeries,
   weeklySeriesStart,
 } from "./admin-stats";
@@ -192,5 +193,20 @@ describe("lessonDropOff", () => {
   test("has no rates when nobody is enrolled", () => {
     const [row] = lessonDropOff([lessonRef("only", 0, 0)], [], 0);
     expect(row).toMatchObject({ started: 0, startedRate: null, completedRate: null });
+  });
+});
+
+describe("summariseQuizzes", () => {
+  test("pass rate over learners who tried, attempts per learner, zeros for untried quizzes", () => {
+    const rows = summariseQuizzes(
+      [
+        { lessonId: "q1", lessonTitle: "Check 1", courseTitle: "C" },
+        { lessonId: "q2", lessonTitle: "Check 2", courseTitle: "C" },
+      ],
+      [{ lessonId: "q1", attempts: 7, learners: 3, passed: 2 }],
+    );
+    expect(rows[0]).toMatchObject({ attempts: 7, learners: 3, passed: 2, passRate: 67 });
+    expect(rows[0].attemptsPerLearner).toBe(2.3);
+    expect(rows[1]).toMatchObject({ attempts: 0, passRate: null, attemptsPerLearner: null });
   });
 });

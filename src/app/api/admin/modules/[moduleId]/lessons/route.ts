@@ -1,4 +1,4 @@
-import { LessonMediaType } from "@prisma/client";
+import { LessonMediaType, LessonType } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -6,13 +6,20 @@ import { requireAdmin } from "@/lib/admin";
 import { auth } from "@/lib/auth";
 import { MAX_DURATION_SECONDS } from "@/lib/course-editing";
 import { parseVimeoId, parseYouTubeId } from "@/lib/lesson-media";
+import { lessonBodySchema, maxAttemptsSchema, passPercentSchema } from "@/lib/lesson-schema";
 import { prisma } from "@/lib/prisma";
+import { questionInclude } from "@/lib/quiz-schema";
 import { isBlankOrSafeUrl, safeUrlError } from "@/lib/safe-url";
 
 const lessonSchema = z
   .object({
     title: z.string().trim().min(1, "Lesson title is required"),
-    mediaType: z.nativeEnum(LessonMediaType),
+    type: z.nativeEnum(LessonType).default(LessonType.VIDEO),
+    /** VIDEO lessons only. */
+    mediaType: z.nativeEnum(LessonMediaType).optional(),
+    body: lessonBodySchema.optional(),
+    passPercent: passPercentSchema.optional(),
+    maxAttempts: maxAttemptsSchema.optional(),
     vimeoId: z.string().optional(),
     youtubeId: z.string().optional(),
     videoUrl: z.string().trim().refine(isBlankOrSafeUrl, safeUrlError("Video URL")).optional(),
@@ -28,6 +35,16 @@ const lessonSchema = z
     resourceLabel: z.string().max(120, "Keep the link label under 120 characters.").optional(),
   })
   .superRefine((data, ctx) => {
+    // Reading and quiz lessons have no video, so nothing below applies to them.
+    if (data.type !== LessonType.VIDEO) return;
+    if (!data.mediaType) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Choose where the video is hosted",
+        path: ["mediaType"],
+      });
+      return;
+    }
     if (data.mediaType === LessonMediaType.VIMEO && !data.vimeoId?.trim()) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -85,26 +102,33 @@ export async function POST(
     const data = lessonSchema.parse(body);
     const count = await prisma.lesson.count({ where: { moduleId } });
 
+    const video = data.type === LessonType.VIDEO;
+    const mediaType = data.mediaType ?? LessonMediaType.VIMEO;
     const lesson = await prisma.lesson.create({
       data: {
         moduleId,
         title: data.title,
-        mediaType: data.mediaType,
+        type: data.type,
+        body: video ? null : data.body?.trim() || null,
+        passPercent: data.passPercent ?? 80,
+        maxAttempts: data.maxAttempts ?? null,
+        mediaType,
         vimeoId:
-          data.mediaType === LessonMediaType.VIMEO && data.vimeoId
+          video && mediaType === LessonMediaType.VIMEO && data.vimeoId
             ? parseVimeoId(data.vimeoId)
             : null,
         youtubeId:
-          data.mediaType === LessonMediaType.YOUTUBE && data.youtubeId
+          video && mediaType === LessonMediaType.YOUTUBE && data.youtubeId
             ? parseYouTubeId(data.youtubeId)
             : null,
-        videoUrl: data.mediaType === LessonMediaType.LOCAL ? data.videoUrl || null : null,
-        durationSeconds: data.durationSeconds ?? 0,
+        videoUrl: video && mediaType === LessonMediaType.LOCAL ? data.videoUrl || null : null,
+        durationSeconds: video ? (data.durationSeconds ?? 0) : 0,
         sortOrder: data.sortOrder ?? count,
         required: data.required ?? true,
         resourceUrl: data.resourceUrl || null,
         resourceLabel: data.resourceLabel?.trim() || null,
       },
+      include: { questions: { orderBy: { sortOrder: "asc" }, include: questionInclude } },
     });
 
     return NextResponse.json(lesson, { status: 201 });

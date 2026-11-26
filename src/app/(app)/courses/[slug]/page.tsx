@@ -9,13 +9,14 @@ import { ButtonLink } from "@/components/ui/button-link";
 import { Progress } from "@/components/ui/progress";
 import { requireAdmin } from "@/lib/admin";
 import { auth } from "@/lib/auth";
+import { changedAfterCompletionLabel } from "@/lib/course-impact";
 import {
-  computeCoursePercent,
   evaluateCourseCompletion,
   flattenLessons,
   formatStatus,
   getContinueTarget,
   getEstimatedDurationLabel,
+  getLearnerCourseState,
 } from "@/lib/courses";
 import {
   ensureCourseProgress,
@@ -24,6 +25,7 @@ import {
   getUserLessonProgress,
   mapLessonProgress,
 } from "@/lib/queries";
+import { forWhomLabel } from "@/lib/recommendations";
 import { getRetakeRound } from "@/lib/training-rounds";
 
 export default async function CoursePage({ params }: { params: Promise<{ slug: string }> }) {
@@ -46,8 +48,9 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
   const courseProgress = preview
     ? await getUserCourseProgress(session.user.id, course.id)
     : await ensureCourseProgress(session.user.id, course);
-  const status = courseProgress?.status ?? "NOT_STARTED";
-  const percent = computeCoursePercent(course, lessonProgressMap);
+  // Completed stays completed: Completed and 100%, even if the course gained a lesson since.
+  const state = getLearnerCourseState(course, courseProgress, lessonProgressMap);
+  const { status, percent, completedAt } = state;
   const continueLesson = getContinueTarget(course, courseProgress, lessonProgressMap);
   const evaluation = evaluateCourseCompletion(
     course,
@@ -70,7 +73,7 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
         </div>
         {course.objectives ? <p className="text-muted-foreground">{course.objectives}</p> : null}
         <p className="text-sm text-muted-foreground">
-          Estimated {getEstimatedDurationLabel(course)}
+          Estimated {getEstimatedDurationLabel(course)} · {forWhomLabel(course.targetRoles)}
         </p>
         <div className="space-y-2">
           <div className="flex justify-between text-sm">
@@ -91,7 +94,8 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
 
       <div className="grid gap-6 md:grid-cols-[1fr_320px]">
         <CourseOutline
-          course={course}
+          // Nothing is locked once the course is completed, even behind a lesson added since.
+          course={state.completed ? { ...course, enforceSequence: false } : course}
           lessonProgressMap={lessonProgressMap}
           courseSlug={course.slug}
         />
@@ -114,6 +118,23 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
                 })}
               </p>
               <CertificateLink courseId={course.id} userId={session.user.id} className="w-full" />
+            </div>
+          ) : null}
+          {completedAt && state.changedSinceCompletion.length > 0 ? (
+            <div className="space-y-2 rounded-lg border px-4 py-3 text-sm">
+              <p className="font-medium">This course has been updated</p>
+              <ul className="space-y-1 text-muted-foreground">
+                {state.changedSinceCompletion.map((lesson) => (
+                  <li key={lesson.id}>
+                    <span className="text-foreground">{lesson.title}</span>:{" "}
+                    {changedAfterCompletionLabel(lesson, completedAt).toLowerCase()}.
+                  </li>
+                ))}
+              </ul>
+              <p className="text-muted-foreground">
+                Your completion and certificate stay as they are. Open{" "}
+                {state.changedSinceCompletion.length === 1 ? "it" : "them"} whenever you like.
+              </p>
             </div>
           ) : null}
         </aside>

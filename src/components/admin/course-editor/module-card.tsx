@@ -2,15 +2,17 @@
 
 import { useRef, useState } from "react";
 
+import { UploadField } from "@/components/admin/upload-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { applyOrder, moduleDeleteImpact, moveById, moveIndex } from "@/lib/course-editing";
+import type { LearnerImpact } from "@/lib/course-impact";
 import { cn } from "@/lib/utils";
 
 import { sendJson } from "./api";
 import { ConfirmDialog } from "./confirm-dialog";
-import { Announcement, DragHandle, Hint, SaveStatus } from "./fields";
+import { Announcement, DragHandle, Hint, MODULE_DOWNLOAD_HINT, SaveStatus } from "./fields";
 import { LessonRow } from "./lesson-row";
 import type { LessonRecord, ModuleRecord } from "./types";
 import { useAutosave } from "./use-autosave";
@@ -25,6 +27,7 @@ export function ModuleCard({
   count,
   learners,
   learnersByLesson,
+  learnerImpact,
   onChange,
   onLessonsChange,
   onMove,
@@ -39,6 +42,7 @@ export function ModuleCard({
   /** Learners with progress on any of this module's lessons. */
   learners: number;
   learnersByLesson: Record<string, number>;
+  learnerImpact: LearnerImpact | null;
   onChange: (patch: Partial<ModuleRecord>) => void;
   onLessonsChange: (update: (lessons: LessonRecord[]) => LessonRecord[]) => void;
   onMove: (direction: "up" | "down") => void;
@@ -52,8 +56,9 @@ export function ModuleCard({
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [announcement, setAnnouncement] = useState("");
 
-  function saveText(field: TextField) {
-    const value = (module[field] ?? "").trim();
+  /** Saves a text field; `typed` is a value set this moment (an upload), not yet in `module`. */
+  function saveText(field: TextField, typed?: string) {
+    const value = (typed ?? module[field] ?? "").trim();
     if (value === (savedRef.current[field] ?? "")) return clear(field);
     void run(field, () =>
       sendJson<ModuleRecord>(`/api/admin/modules/${module.id}`, "PATCH", { [field]: value }),
@@ -133,14 +138,23 @@ export function ModuleCard({
           onBlur={() => saveText("description")}
         />
         <div className="grid gap-3 md:grid-cols-2">
-          <Input
-            aria-label="Download file URL"
-            value={module.resourceUrl ?? ""}
-            placeholder="File URL (e.g. /files/checklist.pdf)"
-            onChange={(event) => onChange({ resourceUrl: event.target.value })}
-            onBlur={() => saveText("resourceUrl")}
-            onKeyDown={leaveOnEnter}
-          />
+          <UploadField
+            purpose="file"
+            label="Upload this module's download"
+            onUploaded={(file) => {
+              onChange({ resourceUrl: file.url });
+              saveText("resourceUrl", file.url);
+            }}
+          >
+            <Input
+              aria-label="Download file URL"
+              value={module.resourceUrl ?? ""}
+              placeholder="File URL: upload a file or paste a link"
+              onChange={(event) => onChange({ resourceUrl: event.target.value })}
+              onBlur={() => saveText("resourceUrl")}
+              onKeyDown={leaveOnEnter}
+            />
+          </UploadField>
           <Input
             aria-label="Download button label"
             value={module.resourceLabel ?? ""}
@@ -150,6 +164,7 @@ export function ModuleCard({
             onKeyDown={leaveOnEnter}
           />
         </div>
+        <Hint>{MODULE_DOWNLOAD_HINT}</Hint>
       </div>
 
       {module.lessons.length === 0 ? (
@@ -162,7 +177,15 @@ export function ModuleCard({
           index={lessonIndex}
           count={module.lessons.length}
           learners={learnersByLesson[lesson.id] ?? 0}
+          learnerImpact={learnerImpact}
           onChange={(patch) => updateLesson(lesson.id, patch)}
+          onQuestionsChange={(update) =>
+            onLessonsChange((lessons) =>
+              lessons.map((entry) =>
+                entry.id === lesson.id ? { ...entry, questions: update(entry.questions) } : entry,
+              ),
+            )
+          }
           onMove={(direction) =>
             void reorderLessons(moveById(module.lessons, lesson.id, direction), lesson)
           }

@@ -1,22 +1,36 @@
 "use client";
 
-import { LessonMediaType } from "@prisma/client";
+import { LessonMediaType, LessonType } from "@prisma/client";
 import { useState } from "react";
 
+import { UploadField } from "@/components/admin/upload-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { MEDIA_SOURCES, parseVimeoId, parseYouTubeId } from "@/lib/lesson-media";
 
 import { sendJson } from "./api";
 import { detectDuration } from "./detect-duration";
 import { DurationField, type DurationSource } from "./duration-field";
-import { Hint, MediaTypeOptions, SELECT_CLASS } from "./fields";
-import type { LessonRecord, ModuleRecord } from "./types";
+import {
+  Hint,
+  LESSON_LINK_HINT,
+  LessonTypeOptions,
+  MediaTypeOptions,
+  mediaHint,
+  SELECT_CLASS,
+} from "./fields";
+import { MarkdownField } from "./markdown-field";
+import type { LessonRecord, ModuleRecord, QuestionRecord } from "./types";
 
 function emptyLesson(moduleId: string) {
   return {
     moduleId,
     title: "",
+    type: LessonType.VIDEO as LessonType,
+    body: "",
+    passPercent: "80",
+    maxAttempts: "",
     mediaType: LessonMediaType.VIMEO as LessonMediaType,
     vimeoId: "",
     youtubeId: "",
@@ -75,17 +89,57 @@ export function AddLessonForm({
     setError(null);
     if (!moduleId) return setError("Choose a module for the lesson.");
     if (!draft.title.trim()) return setError("Give the lesson a title.");
-    if (!video) return setError(`Enter the ${source.inputLabel.toLowerCase()}.`);
+    let body: Record<string, unknown>;
+    if (draft.type === LessonType.VIDEO) {
+      if (!video) return setError(`Enter the ${source.inputLabel.toLowerCase()}.`);
+      const { body: _body, passPercent: _pass, maxAttempts: _attempts, ...videoFields } = draft;
+      body = videoFields;
+    } else {
+      if (draft.type === LessonType.READING && !draft.body.trim()) {
+        return setError("Write the reading's text.");
+      }
+      const passPercent = Number(draft.passPercent.trim());
+      if (!/^\d+$/.test(draft.passPercent.trim()) || passPercent < 1 || passPercent > 100) {
+        return setError("Enter the pass mark as a whole percent from 1 to 100.");
+      }
+      const attempts = draft.maxAttempts.trim();
+      if (attempts && (!/^\d+$/.test(attempts) || Number(attempts) < 1 || Number(attempts) > 100)) {
+        return setError("Enter the attempts allowed (1 to 100), or leave it empty for unlimited.");
+      }
+      body = {
+        title: draft.title,
+        type: draft.type,
+        body: draft.body,
+        required: draft.required,
+        resourceUrl: draft.resourceUrl,
+        resourceLabel: draft.resourceLabel,
+        ...(draft.type === LessonType.QUIZ
+          ? { passPercent, maxAttempts: attempts ? Number(attempts) : null }
+          : {}),
+      };
+    }
 
     setAdding(true);
     const result = await sendJson<LessonRecord>(`/api/admin/modules/${moduleId}/lessons`, "POST", {
-      ...draft,
+      ...body,
       moduleId,
     });
+    if (!result.ok) {
+      setAdding(false);
+      return setError(result.error);
+    }
+    let lesson = result.data;
+    if (lesson.type === LessonType.QUIZ) {
+      // Start the quiz with one question to edit.
+      const question = await sendJson<QuestionRecord>(
+        `/api/admin/lessons/${lesson.id}/questions`,
+        "POST",
+      );
+      if (question.ok) lesson = { ...lesson, questions: [question.data] };
+    }
     setAdding(false);
-    if (!result.ok) return setError(result.error);
-    onAdded(moduleId, result.data);
-    setDraft(emptyLesson(moduleId));
+    onAdded(moduleId, { ...lesson, questions: lesson.questions ?? [] });
+    setDraft({ ...emptyLesson(moduleId), type: draft.type });
     setDurationSource({ kind: "saved" });
   }
 
@@ -93,9 +147,11 @@ export function AddLessonForm({
     <div className="space-y-3 rounded-lg border p-4">
       <h4 className="font-medium">Add lesson</h4>
       <Hint>
-        Choose the module, give the lesson a title, pick where the video is hosted and paste its
-        link: the duration is read from the video when it can be. New lessons are required and go to
-        the end of the module; drag them, or use Move up and Move down, to reorder them.
+        Choose the module, the kind of lesson and its title. A video: pick where it's hosted and
+        paste its link (the duration is read from the video when it can be). A reading: write its
+        text in Markdown. A quiz: set the pass mark and attempts, then write the questions in the
+        lesson once it's added. New lessons are required and go to the end of the module; drag them,
+        or use Move up and Move down, to reorder them.
       </Hint>
       <div className="grid gap-3 md:grid-cols-2">
         <select
@@ -117,50 +173,128 @@ export function AddLessonForm({
           onChange={(event) => setDraft({ ...draft, title: event.target.value })}
         />
         <select
-          aria-label="Video source"
+          aria-label="Lesson type"
           className={SELECT_CLASS}
-          value={draft.mediaType}
-          onChange={(event) => {
-            const mediaType = event.target.value as LessonMediaType;
-            setDraft({ ...draft, mediaType });
-            setDurationSource({ kind: "saved" });
-            void readDuration(mediaType, draft[MEDIA_SOURCES[mediaType].field].trim());
-          }}
+          value={draft.type}
+          onChange={(event) => setDraft({ ...draft, type: event.target.value as LessonType })}
         >
-          <MediaTypeOptions />
+          <LessonTypeOptions />
         </select>
-        <div className="space-y-1">
+        {draft.type === LessonType.VIDEO ? (
+          <>
+            <select
+              aria-label="Video source"
+              className={SELECT_CLASS}
+              value={draft.mediaType}
+              onChange={(event) => {
+                const mediaType = event.target.value as LessonMediaType;
+                setDraft({ ...draft, mediaType });
+                setDurationSource({ kind: "saved" });
+                void readDuration(mediaType, draft[MEDIA_SOURCES[mediaType].field].trim());
+              }}
+            >
+              <MediaTypeOptions />
+            </select>
+            <div className="space-y-1">
+              {source.field === "videoUrl" ? (
+                <UploadField
+                  purpose="video"
+                  label="Upload an MP4 video for the new lesson"
+                  onUploaded={(file) => {
+                    setDraft((current) => ({ ...current, videoUrl: file.url }));
+                    void readDuration(LessonMediaType.LOCAL, file.url);
+                  }}
+                >
+                  <Input
+                    aria-label={source.inputLabel}
+                    placeholder={source.placeholder}
+                    value={draft[source.field]}
+                    onChange={(event) => setDraft({ ...draft, [source.field]: event.target.value })}
+                    onBlur={() => void readDuration(draft.mediaType, video)}
+                  />
+                </UploadField>
+              ) : (
+                <Input
+                  aria-label={source.inputLabel}
+                  placeholder={source.placeholder}
+                  value={draft[source.field]}
+                  onChange={(event) => setDraft({ ...draft, [source.field]: event.target.value })}
+                  onBlur={() => void readDuration(draft.mediaType, video)}
+                />
+              )}
+              <Hint>{mediaHint(draft.mediaType)}</Hint>
+            </div>
+            <div className="md:col-span-2">
+              <DurationField
+                seconds={draft.durationSeconds}
+                source={durationSource}
+                showHint
+                canDetect={Boolean(video)}
+                onDetect={() => void readDuration(draft.mediaType, video)}
+                onCommit={(durationSeconds) => {
+                  setDraft((current) => ({ ...current, durationSeconds }));
+                  setDurationSource((current) => ({
+                    kind: "typed",
+                    detected: current.kind === "detected" ? current.seconds : undefined,
+                  }));
+                }}
+              />
+            </div>
+          </>
+        ) : draft.type === LessonType.READING ? (
+          <div className="md:col-span-2">
+            <MarkdownField
+              label="Reading text"
+              value={draft.body}
+              showReadingTime
+              placeholder="Write the reading in Markdown…"
+              onChange={(body) => setDraft((current) => ({ ...current, body }))}
+            />
+          </div>
+        ) : (
+          <>
+            <div className="md:col-span-2">
+              <MarkdownField
+                label="Introduction (optional)"
+                value={draft.body}
+                minRows={3}
+                placeholder="Shown above the questions, e.g. what the quiz covers"
+                onChange={(body) => setDraft((current) => ({ ...current, body }))}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="new-lesson-pass">Pass mark (%)</Label>
+              <Input
+                id="new-lesson-pass"
+                inputMode="numeric"
+                value={draft.passPercent}
+                onChange={(event) => setDraft({ ...draft, passPercent: event.target.value })}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="new-lesson-attempts">Attempts allowed</Label>
+              <Input
+                id="new-lesson-attempts"
+                inputMode="numeric"
+                placeholder="Unlimited"
+                value={draft.maxAttempts}
+                onChange={(event) => setDraft({ ...draft, maxAttempts: event.target.value })}
+              />
+            </div>
+          </>
+        )}
+        <UploadField
+          purpose="file"
+          label="Upload a file for the new lesson's link"
+          onUploaded={(file) => setDraft((current) => ({ ...current, resourceUrl: file.url }))}
+        >
           <Input
-            aria-label={source.inputLabel}
-            placeholder={source.placeholder}
-            value={draft[source.field]}
-            onChange={(event) => setDraft({ ...draft, [source.field]: event.target.value })}
-            onBlur={() => void readDuration(draft.mediaType, video)}
+            aria-label="Lesson link URL"
+            placeholder="Link (optional): upload a file or paste a link"
+            value={draft.resourceUrl}
+            onChange={(event) => setDraft({ ...draft, resourceUrl: event.target.value })}
           />
-          <Hint>{source.hint}</Hint>
-        </div>
-        <div className="md:col-span-2">
-          <DurationField
-            seconds={draft.durationSeconds}
-            source={durationSource}
-            showHint
-            canDetect={Boolean(video)}
-            onDetect={() => void readDuration(draft.mediaType, video)}
-            onCommit={(durationSeconds) => {
-              setDraft((current) => ({ ...current, durationSeconds }));
-              setDurationSource((current) => ({
-                kind: "typed",
-                detected: current.kind === "detected" ? current.seconds : undefined,
-              }));
-            }}
-          />
-        </div>
-        <Input
-          aria-label="Lesson link URL"
-          placeholder="Link (optional), e.g. /files/agenda.pdf"
-          value={draft.resourceUrl}
-          onChange={(event) => setDraft({ ...draft, resourceUrl: event.target.value })}
-        />
+        </UploadField>
         <Input
           aria-label="Lesson link label"
           placeholder="Link label (e.g. Open the agenda template)"
@@ -168,6 +302,7 @@ export function AddLessonForm({
           onChange={(event) => setDraft({ ...draft, resourceLabel: event.target.value })}
         />
       </div>
+      <Hint>{LESSON_LINK_HINT}</Hint>
       {error ? (
         <p role="alert" className="text-sm text-destructive">
           {error}

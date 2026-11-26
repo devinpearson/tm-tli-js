@@ -20,6 +20,9 @@ export const AUDIT_ACTIONS = {
   // Written by the course editor's delete routes (EDITOR_AUDIT_ACTIONS in src/lib/course-editing.ts).
   courseDelete: "course.delete",
   moduleDelete: "module.delete",
+  // Written by the uploads routes (src/app/api/admin/uploads).
+  uploadCreate: "upload.create",
+  uploadDelete: "upload.delete",
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
@@ -29,6 +32,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   [AUDIT_ACTIONS.userRole]: "Role change",
   [AUDIT_ACTIONS.courseDelete]: "Course deleted",
   [AUDIT_ACTIONS.moduleDelete]: "Module deleted",
+  [AUDIT_ACTIONS.uploadCreate]: "File uploaded",
+  [AUDIT_ACTIONS.uploadDelete]: "Upload deleted",
 };
 
 export function auditActionLabel(action: string): string {

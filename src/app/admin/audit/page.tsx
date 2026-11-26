@@ -42,8 +42,8 @@ export default async function AdminAuditPage({
       <div>
         <h2 className="text-2xl font-semibold tracking-tight">Audit log</h2>
         <p className="mt-1 text-muted-foreground">
-          Changes admins made to other people's records: progress resets, role changes, and deleted
-          courses and modules, newest first. Times are in {timeZone}.
+          What admins changed: progress resets, role changes, deleted courses and modules, and
+          uploaded or deleted files, newest first. Times are in {timeZone}.
         </p>
       </div>
 

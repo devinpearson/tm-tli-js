@@ -74,7 +74,7 @@ export async function DELETE(request: Request) {
     });
     const courseProgress = await tx.courseProgress.findUnique({
       where: { userId_courseId: { userId, courseId } },
-      select: { status: true },
+      select: { status: true, completedAt: true },
     });
     const timesCompleted = await tx.courseCompletion.count({ where: { userId, courseId } });
 
@@ -89,10 +89,10 @@ export async function DELETE(request: Request) {
     const lessonProgress = await tx.lessonProgress.findMany({
       where: { userId, lessonId: { in: lessonIds } },
     });
-    const percent = computeCoursePercent(
-      course,
-      new Map(lessonProgress.map((item) => [item.lessonId, item])),
-    );
+    // A completed learner counts as 100% whatever lessons were added since.
+    const percent = courseProgress.completedAt
+      ? 100
+      : computeCoursePercent(course, new Map(lessonProgress.map((item) => [item.lessonId, item])));
 
     await tx.attestation.deleteMany({ where: { courseProgress: { userId, courseId } } });
     await tx.lessonProgress.deleteMany({ where: { userId, lessonId: { in: lessonIds } } });

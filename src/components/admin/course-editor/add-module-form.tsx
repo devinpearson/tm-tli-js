@@ -2,12 +2,13 @@
 
 import { useState } from "react";
 
+import { UploadField } from "@/components/admin/upload-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 
 import { sendJson } from "./api";
-import { Hint } from "./fields";
+import { Hint, MODULE_DOWNLOAD_HINT } from "./fields";
 import type { ModuleRecord } from "./types";
 
 const EMPTY = { title: "", description: "", resourceUrl: "", resourceLabel: "" };
@@ -62,17 +63,20 @@ export function AddModuleForm({
           value={draft.description}
           onChange={(event) => setDraft({ ...draft, description: event.target.value })}
         />
-        <Hint>
-          Optional download, such as a checklist or slides: put the file in public/files/ and enter
-          /files/name.pdf, or paste an https:// link. The label is the button text learners see.
-        </Hint>
+        <Hint>{MODULE_DOWNLOAD_HINT}</Hint>
         <div className="grid gap-3 md:grid-cols-2">
-          <Input
-            aria-label="Download file URL"
-            placeholder="File URL (e.g. /files/checklist.pdf)"
-            value={draft.resourceUrl}
-            onChange={(event) => setDraft({ ...draft, resourceUrl: event.target.value })}
-          />
+          <UploadField
+            purpose="file"
+            label="Upload the new module's download"
+            onUploaded={(file) => setDraft((current) => ({ ...current, resourceUrl: file.url }))}
+          >
+            <Input
+              aria-label="Download file URL"
+              placeholder="File URL: upload a file or paste a link"
+              value={draft.resourceUrl}
+              onChange={(event) => setDraft({ ...draft, resourceUrl: event.target.value })}
+            />
+          </UploadField>
           <Input
             aria-label="Download button label"
             placeholder="Download label (e.g. Download checklist)"

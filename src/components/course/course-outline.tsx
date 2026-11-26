@@ -1,15 +1,26 @@
 import type { LessonProgress } from "@prisma/client";
-import { CheckCircle2, Circle, Download, HardDrive, Lock, PlayCircle } from "lucide-react";
+import {
+  CheckCircle2,
+  Circle,
+  Download,
+  FileText,
+  HardDrive,
+  ListChecks,
+  Lock,
+  PlayCircle,
+} from "lucide-react";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { ExternalButtonLink } from "@/components/ui/button-link";
 import type { CourseWithContent } from "@/lib/courses";
 import {
   flattenLessons,
-  formatDuration,
   getLessonPercent,
   getLockedLessonIds,
   isLessonComplete,
+  lessonLengthLabel,
+  lessonStatusLabel,
+  lessonTypeLabel,
 } from "@/lib/courses";
 import { cn } from "@/lib/utils";
 
@@ -57,7 +68,10 @@ export function CourseOutline({
               const complete = isLessonComplete(lesson, progress, course.minWatchPercent);
               const percent = getLessonPercent(lesson, progress);
               const isCurrent = lesson.id === currentLessonId;
-              const notStarted = percent === 0 && !complete;
+              const notStarted = !complete && (lesson.type === "QUIZ" ? !progress : percent === 0);
+              const TypeIcon =
+                lesson.type === "READING" ? FileText : lesson.type === "QUIZ" ? ListChecks : null;
+              const meta = `${lessonTypeLabel(lesson.type)} · ${lessonLengthLabel(lesson)}`;
 
               if (lockedIds.has(lesson.id)) {
                 return (
@@ -72,8 +86,7 @@ export function CourseOutline({
                         {lesson.title}
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        {formatDuration(lesson.durationSeconds)} · Locked: finish the lessons above
-                        first
+                        {meta} · Locked: finish the lessons above first
                       </p>
                     </div>
                     {!lesson.required ? (
@@ -119,13 +132,15 @@ export function CourseOutline({
                         complete ? "font-medium text-primary" : "text-muted-foreground",
                       )}
                     >
-                      {formatDuration(lesson.durationSeconds)}
+                      {meta}
                       {" · "}
-                      {complete ? "Completed" : notStarted ? "Not started" : `${percent}% watched`}
+                      {lessonStatusLabel(lesson, progress, course.minWatchPercent)}
                     </p>
                   </div>
-                  {lesson.mediaType === "LOCAL" ? (
-                    <HardDrive className="size-4 shrink-0 text-muted-foreground" />
+                  {TypeIcon ? (
+                    <TypeIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                  ) : lesson.mediaType === "LOCAL" ? (
+                    <HardDrive aria-hidden className="size-4 shrink-0 text-muted-foreground" />
                   ) : null}
                   {!lesson.required ? (
                     <Badge variant="secondary" className="shrink-0">

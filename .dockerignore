@@ -13,3 +13,4 @@ coverage
 prisma/dev.db*
 deploy/compose.yml
 compose.dev.yml
+uploads

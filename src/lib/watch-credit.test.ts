@@ -17,14 +17,17 @@ function at(seconds: number): Date {
 }
 
 function percent(playedSeconds: number, durationSeconds = DURATION): number {
-  return getLessonPercent({ durationSeconds } as Parameters<typeof getLessonPercent>[0], {
-    playedSeconds,
-  });
+  return getLessonPercent(
+    { type: "VIDEO", durationSeconds },
+    {
+      playedSeconds,
+    },
+  );
 }
 
 function complete(playedSeconds: number, durationSeconds = DURATION): boolean {
   return isLessonComplete(
-    { durationSeconds } as Parameters<typeof isLessonComplete>[0],
+    { type: "VIDEO", durationSeconds },
     { playedSeconds, completed: false },
     MIN_WATCH_PERCENT,
   );

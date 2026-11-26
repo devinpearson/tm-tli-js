@@ -9,33 +9,40 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import type { CourseWithContent } from "@/lib/courses";
 
+type OutlineProps = {
+  course: CourseWithContent;
+  lessonProgressMap: Map<string, LessonProgress>;
+  currentLessonId: string;
+  courseSlug: string;
+};
+
+/** The lesson list in the sidebar, on wider screens. */
+export function LessonOutlineSidebar(props: OutlineProps) {
+  return (
+    <div className="hidden md:block">
+      <CourseOutline {...props} />
+    </div>
+  );
+}
+
+/**
+ * On phones: a "Lessons" button in the lesson's header row that opens the list in a sheet. It sits
+ * in the page flow rather than floating, so it never covers the lesson's own buttons.
+ */
 export function LessonOutlineSheet({
   course,
   lessonProgressMap,
   currentLessonId,
   courseSlug,
-}: {
-  course: CourseWithContent;
-  lessonProgressMap: Map<string, LessonProgress>;
-  currentLessonId: string;
-  courseSlug: string;
-}) {
+}: OutlineProps) {
   const [open, setOpen] = useState(false);
 
   return (
     <>
-      <div className="hidden md:block">
-        <CourseOutline
-          course={course}
-          lessonProgressMap={lessonProgressMap}
-          currentLessonId={currentLessonId}
-          courseSlug={courseSlug}
-        />
-      </div>
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetTrigger
           render={
-            <Button className="fixed right-4 bottom-24 z-30 min-h-11 shadow-lg md:hidden" size="lg">
+            <Button variant="outline" className="min-h-11 shrink-0 md:hidden">
               <List className="size-4" />
               Lessons
             </Button>

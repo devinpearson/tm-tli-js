@@ -40,7 +40,8 @@ ENV NODE_ENV=production \
     CHECKPOINT_DISABLE=1 \
     PRISMA_HIDE_UPDATE_MESSAGE=1 \
     PORT=3000 \
-    HOSTNAME=0.0.0.0
+    HOSTNAME=0.0.0.0 \
+    UPLOADS_DIR=/app/uploads
 
 # The node image's unprivileged user (uid 1000).
 COPY --from=builder --chown=node:node /app/.next/standalone ./
@@ -51,6 +52,9 @@ COPY --chown=node:node prisma/schema.prisma ./migrate/prisma/schema.prisma
 COPY --chown=node:node prisma/migrations ./migrate/prisma/migrations
 COPY --chown=node:node prisma.config.ts ./migrate/prisma.config.ts
 COPY --chown=node:node scripts/docker-entrypoint.sh ./docker-entrypoint.sh
+# Uploaded videos and downloads (src/lib/uploads.ts). deploy/compose.yml mounts the `uploads`
+# volume here; a new, empty named volume takes this directory's owner, so node can write to it.
+RUN mkdir -p /app/uploads && chown node:node /app/uploads
 
 USER node
 EXPOSE 3000

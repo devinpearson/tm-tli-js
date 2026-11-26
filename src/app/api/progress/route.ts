@@ -57,6 +57,12 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Lesson not found" }, { status: 404 });
     }
 
+    // Watch time is for videos. Reading and quiz lessons are completed through their own routes,
+    // and a watch report must never overwrite what those recorded.
+    if (lesson.type !== "VIDEO") {
+      return NextResponse.json({ error: "This lesson isn't a video." }, { status: 400 });
+    }
+
     const course = lesson.module.course;
     const userId = session.user.id;
 
@@ -158,13 +164,18 @@ export async function POST(request: Request) {
         include: { attestation: true },
       });
     } else if (!courseProgress.completedAt) {
-      courseProgress = await prisma.courseProgress.update({
-        where: { id: courseProgress.id },
+      // Conditional: a request completing the course at the same moment must not be overwritten
+      // back to IN_PROGRESS by this one.
+      await prisma.courseProgress.updateMany({
+        where: { id: courseProgress.id, completedAt: null },
         data: {
           status: CourseProgressStatus.IN_PROGRESS,
           lastLessonId: lessonId,
           totalPlayedSeconds,
         },
+      });
+      courseProgress = await prisma.courseProgress.findUniqueOrThrow({
+        where: { id: courseProgress.id },
         include: { attestation: true },
       });
     }

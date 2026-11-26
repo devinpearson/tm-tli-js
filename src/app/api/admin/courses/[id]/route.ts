@@ -12,6 +12,7 @@ import {
   loadCourseImpact,
 } from "@/lib/course-editing";
 import { prisma } from "@/lib/prisma";
+import { normalizeTargetRoles } from "@/lib/recommendations";
 import { slugify } from "@/lib/slugify";
 
 const courseSchema = z.object({
@@ -39,6 +40,21 @@ const courseSchema = z.object({
   requireAttestation: z.boolean().optional(),
   enforceSequence: z.boolean().optional(),
   officerTraining: z.boolean().optional(),
+  /** Officer roles the course is for; an empty list means everyone. */
+  targetRoles: z
+    .array(z.string(), "Target roles must be a list of officer roles.")
+    .transform((roles, context) => {
+      const normalized = normalizeTargetRoles(roles);
+      if (!normalized) {
+        context.addIssue({
+          code: "custom",
+          message: "Choose target roles from the officer roles list.",
+        });
+        return z.NEVER;
+      }
+      return normalized;
+    })
+    .optional(),
 });
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -110,6 +126,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
           : {}),
         ...(data.enforceSequence !== undefined ? { enforceSequence: data.enforceSequence } : {}),
         ...(data.officerTraining !== undefined ? { officerTraining: data.officerTraining } : {}),
+        ...(data.targetRoles !== undefined ? { targetRoles: data.targetRoles } : {}),
       },
     });
 

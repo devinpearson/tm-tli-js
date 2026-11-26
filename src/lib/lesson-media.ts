@@ -33,7 +33,7 @@ export const MEDIA_SOURCES: Record<LessonMediaType, MediaSource> = {
     name: "Video file (MP4)",
     inputLabel: "Video URL",
     placeholder: "/videos/lesson.mp4 or direct URL",
-    hint: "An MP4 placed in public/videos/ (enter /videos/name.mp4) or a direct https:// link to an .mp4 file.",
+    hint: "Upload an MP4, or paste a direct https:// link to an .mp4 file.",
   },
 };
 

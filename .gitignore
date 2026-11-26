@@ -49,3 +49,6 @@ next-env.d.ts
 
 # Claude Code local settings
 .claude/settings.local.json
+
+# uploaded files in development (UPLOADS_DIR); production keeps them on the tli_uploads volume
+/uploads

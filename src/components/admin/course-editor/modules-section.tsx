@@ -1,12 +1,13 @@
 "use client";
 
 import { useState } from "react";
-
 import { applyOrder, moveById, moveIndex } from "@/lib/course-editing";
+import { lessonChangeNotice } from "@/lib/course-impact";
 import { AddLessonForm } from "./add-lesson-form";
 import { AddModuleForm } from "./add-module-form";
 import { sendJson } from "./api";
 import { Announcement, Hint, SaveStatus } from "./fields";
+import { ImpactNotice, useCourseImpact } from "./impact-notice";
 import { ModuleCard } from "./module-card";
 import type { EditorImpact, LessonRecord, ModuleRecord } from "./types";
 import { useAutosave } from "./use-autosave";
@@ -26,6 +27,8 @@ export function ModulesSection({
 }) {
   const { state, run } = useAutosave();
   const [announcement, setAnnouncement] = useState("");
+  // Who adding a required lesson, or ticking Required, affects. Lesson rows don't ask again.
+  const { impact: learnerImpact } = useCourseImpact(courseId);
 
   async function reorderModules(next: ModuleRecord[], moved: ModuleRecord) {
     const previousIds = modules.map((item) => item.id);
@@ -72,14 +75,16 @@ export function ModulesSection({
           <Hint>
             A course is made of modules, and each module holds lessons. A module is a chapter (for
             example "Welcome & term planning") with optional introduction text and a download. A
-            lesson is one video. Learners work through modules and lessons in the order shown here.
+            lesson is a video, a reading (text) or a quiz. Learners work through modules and lessons
+            in the order shown here.
           </Hint>
           <ol className="list-decimal space-y-1 pl-5 text-xs leading-relaxed text-muted-foreground">
             <li>Add a module for each chapter of the course.</li>
             <li>Add lessons to each module under Add lesson, below the modules.</li>
             <li>
-              Give every lesson its video; its duration is read from the video, or you type it. Then
-              publish the course in Course settings.
+              Give every video lesson its video (its duration is read from the video, or you type
+              it), every reading its text, and every quiz its questions. Then publish the course in
+              Course settings.
             </li>
           </ol>
           <Hint>
@@ -90,6 +95,8 @@ export function ModulesSection({
         </div>
         <SaveStatus state={state} />
       </div>
+
+      <ImpactNotice message={learnerImpact ? lessonChangeNotice(learnerImpact) : null} />
 
       <AddModuleForm
         courseId={courseId}
@@ -104,6 +111,7 @@ export function ModulesSection({
           count={modules.length}
           learners={impact.learnersByModule[item.id] ?? 0}
           learnersByLesson={impact.learnersByLesson}
+          learnerImpact={learnerImpact}
           onChange={(patch) => patchModule(item.id, patch)}
           onLessonsChange={(update) => updateLessons(item.id, update)}
           onMove={(direction) => void reorderModules(moveById(modules, item.id, direction), item)}

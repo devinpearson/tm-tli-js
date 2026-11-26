@@ -7,10 +7,22 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 
+import { raisedRequirements, requirementImpactMessage } from "@/lib/course-impact";
+import { formatAudienceCompletion } from "@/lib/recommendations";
+
 import { sendJson } from "./api";
+import { ConfirmDialog } from "./confirm-dialog";
 import { CheckboxField, Hint, SaveStatus } from "./fields";
-import type { CourseSettings as Settings } from "./types";
+import { ImpactNotice, useCourseImpact } from "./impact-notice";
+import { RolesField } from "./roles-field";
+import type { CourseSettings } from "./types";
 import { useAutosave } from "./use-autosave";
+
+type Settings = CourseSettings;
+
+function initialRoles(settings: Settings): string[] {
+  return settings.targetRoles;
+}
 
 type TextKey = "title" | "slug" | "objectives";
 type NumberKey = "estimatedMinutes" | "minWatchPercent" | "minTotalPlayedSeconds";
@@ -44,14 +56,20 @@ export function CourseSettingsSection({
   lessonProblems,
   onSaved,
 }: {
-  initial: Settings;
-  /** Lessons with no video or no duration, which learners couldn't complete. */
+  initial: CourseSettings;
+  /** Lessons learners couldn't complete yet (no video or duration, no text, no valid questions). */
   lessonProblems: number;
-  onSaved: (settings: Settings) => void;
+  onSaved: (settings: CourseSettings) => void;
 }) {
   const router = useRouter();
   const { state, run, clear } = useAutosave();
-  const savedRef = useRef(initial);
+  const savedRef = useRef<Settings>(initial);
+  // The saved values again, as state, so the impact warnings below re-render when they change.
+  const [saved, setSaved] = useState<Settings>(initial);
+  const [roles, setRoles] = useState(() => initialRoles(initial));
+  const [confirmAttestation, setConfirmAttestation] = useState(false);
+  const { impact, refresh: refreshImpact } = useCourseImpact(initial.id);
+  const impactMessage = impact ? requirementImpactMessage(impact) : null;
   const [drafts, setDrafts] = useState(() => toDrafts(initial));
   const [flags, setFlags] = useState(() => ({
     published: initial.published,
@@ -66,6 +84,7 @@ export function CourseSettingsSection({
     );
     if (!result.ok) return false;
     savedRef.current = { ...savedRef.current, ...result.data };
+    setSaved(savedRef.current);
     // The server tidies the slug (and makes one from the title when it's blank): show its value.
     if ("slug" in data) setDrafts((current) => ({ ...current, slug: result.data.slug }));
     onSaved(savedRef.current);
@@ -89,13 +108,46 @@ export function CourseSettingsSection({
     });
   }
 
-  function saveFlag(key: FlagKey, value: boolean) {
+  async function applyFlag(key: FlagKey, value: boolean) {
     setFlags((current) => ({ ...current, [key]: value }));
-    void save(key, { [key]: value }).then((ok) => {
-      // Not saved: show the box as it is on the server.
-      if (!ok) setFlags((current) => ({ ...current, [key]: savedRef.current[key] }));
+    const ok = await save(key, { [key]: value });
+    // Not saved: show the box as it is on the server.
+    if (!ok) setFlags((current) => ({ ...current, [key]: savedRef.current[key] }));
+    return ok;
+  }
+
+  function saveFlag(key: FlagKey, value: boolean) {
+    // Turning attestation on adds a step for learners part-way through: say who first.
+    const raises =
+      key === "requireAttestation" &&
+      raisedRequirements(savedRef.current, { requireAttestation: value }).length > 0;
+    if (raises && impactMessage) return setConfirmAttestation(true);
+    void applyFlag(key, value);
+  }
+
+  function saveRoles(next: string[]) {
+    const previous = roles;
+    setRoles(next);
+    void save("targetRoles", { targetRoles: next }).then((ok) => {
+      if (!ok) setRoles(previous);
+      else void refreshImpact();
     });
   }
+
+  /** The impact warning for a number field whose typed value raises the requirement. */
+  function numberImpact(key: "minWatchPercent" | "minTotalPlayedSeconds"): string | null {
+    if (!impactMessage) return null;
+    const value = toNumber(drafts[key]);
+    // Blank or over 100% won't save: the server explains that instead.
+    if (key === "minWatchPercent" && (value === null || value > 100)) return null;
+    const next =
+      key === "minWatchPercent"
+        ? { minWatchPercent: value ?? saved.minWatchPercent }
+        : { minTotalPlayedSeconds: value };
+    return raisedRequirements(saved, next).length > 0 ? impactMessage : null;
+  }
+  const watchImpact = numberImpact("minWatchPercent");
+  const totalImpact = numberImpact("minTotalPlayedSeconds");
 
   function textProps(key: TextKey | NumberKey) {
     return {
@@ -143,6 +195,17 @@ export function CourseSettingsSection({
             title). Changing it breaks links that have already been shared.
           </Hint>
         </div>
+        <div className="md:col-span-2">
+          <RolesField
+            value={roles}
+            onChange={saveRoles}
+            audienceText={
+              impact && sameRoles(impact.targetRoles, roles)
+                ? formatAudienceCompletion(roles, impact.audience)
+                : null
+            }
+          />
+        </div>
         <div className="space-y-2 md:col-span-2">
           <Label htmlFor="objectives">Objectives</Label>
           <Textarea {...textProps("objectives")} onBlur={() => saveText("objectives")} />
@@ -174,7 +237,9 @@ export function CourseSettingsSection({
             max={100}
             onBlur={() => saveNumber("minWatchPercent")}
             onKeyDown={leaveOnEnter}
+            aria-describedby={watchImpact ? "minWatchPercent-impact" : undefined}
           />
+          <ImpactNotice id="minWatchPercent-impact" message={watchImpact} />
           <Hint>
             How much of each required lesson a learner must actually play to complete it. With 90, a
             10-minute video counts as watched after 9 minutes of playback. Learners can't skip ahead
@@ -191,7 +256,9 @@ export function CourseSettingsSection({
             min={0}
             onBlur={() => saveNumber("minTotalPlayedSeconds")}
             onKeyDown={leaveOnEnter}
+            aria-describedby={totalImpact ? "minTotalPlayedSeconds-impact" : undefined}
           />
+          <ImpactNotice id="minTotalPlayedSeconds-impact" message={totalImpact} />
           <Hint>
             An extra rule on top of the per-lesson requirement: total playback across all lessons
             (for 30 minutes enter 1800). Leave empty to rely on the per-lesson requirement alone.
@@ -207,13 +274,14 @@ export function CourseSettingsSection({
           hint={
             <>
               Learners only see published courses. Leave this off while you build the course, and
-              publish once every lesson has a video and a duration. Ticking it publishes the course
-              straight away; until then, use Preview to see it as a learner would.
+              publish once every lesson is ready (a video and its duration, the reading's text, or
+              the quiz's questions). Ticking it publishes the course straight away; until then, use
+              Preview to see it as a learner would.
               {lessonProblems > 0 ? (
                 <span className="mt-1 block font-medium text-destructive">
                   {lessonProblems === 1
-                    ? "1 lesson has no video or no duration: learners couldn't complete it."
-                    : `${lessonProblems} lessons have no video or no duration: learners couldn't complete them.`}
+                    ? "1 lesson isn't ready (see the warning on it): learners couldn't complete it."
+                    : `${lessonProblems} lessons aren't ready (see the warnings on them): learners couldn't complete them.`}
                 </span>
               ) : null}
             </>
@@ -223,7 +291,13 @@ export function CourseSettingsSection({
           checked={flags.requireAttestation}
           onCheckedChange={(value) => saveFlag("requireAttestation", value)}
           label="Require attestation"
-          hint="After watching, learners must confirm they completed the training and understand their role before the course counts as complete."
+          hint={
+            <>
+              After watching, learners must confirm they completed the training and understand their
+              role before the course counts as complete. Learners who already completed the course
+              keep their completion if you turn this on.
+            </>
+          }
         />
         <CheckboxField
           checked={flags.enforceSequence}
@@ -238,6 +312,25 @@ export function CourseSettingsSection({
           hint="Completions count for the learner's club in the training round they fall in, on the Clubs report (Distinguished Club Program goal 9: four of seven club officers trained per round). Learners who finished it in an earlier round can start it again to count for the current round."
         />
       </div>
+      <ConfirmDialog
+        open={confirmAttestation}
+        onOpenChange={setConfirmAttestation}
+        title="Require attestation?"
+        confirmLabel="Turn on attestation"
+        busyLabel="Saving…"
+        onConfirm={async () =>
+          (await applyFlag("requireAttestation", true))
+            ? null
+            : "Couldn't save the change. Check the status at the top of this section."
+        }
+      >
+        <p>Learners will have to sign the attestation before the course counts as complete.</p>
+        <p>{impactMessage}</p>
+      </ConfirmDialog>
     </section>
   );
+}
+
+function sameRoles(a: readonly string[], b: readonly string[]) {
+  return a.length === b.length && a.every((role) => b.includes(role));
 }

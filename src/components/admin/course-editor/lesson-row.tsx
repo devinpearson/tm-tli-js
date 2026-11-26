@@ -1,26 +1,42 @@
 "use client";
 
-import type { LessonMediaType } from "@prisma/client";
+import type { LessonMediaType, LessonType } from "@prisma/client";
 import { useRef, useState } from "react";
-
+import { UploadField } from "@/components/admin/upload-field";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { lessonDeleteImpact } from "@/lib/course-editing";
+import { type LearnerImpact, requirementImpactMessage } from "@/lib/course-impact";
+import { lessonTypeLabel } from "@/lib/courses";
 import { MEDIA_SOURCES, type MediaField, mediaValue } from "@/lib/lesson-media";
+import { lessonSetupProblem } from "@/lib/lesson-setup";
 import { cn } from "@/lib/utils";
 
 import { sendJson } from "./api";
 import { ConfirmDialog } from "./confirm-dialog";
 import { detectDuration } from "./detect-duration";
 import { DurationField, type DurationSource } from "./duration-field";
-import { DragHandle, Hint, MediaTypeOptions, SaveStatus, SELECT_CLASS } from "./fields";
-import type { LessonRecord } from "./types";
+import {
+  DragHandle,
+  Hint,
+  LESSON_LINK_HINT,
+  LessonTypeOptions,
+  MediaTypeOptions,
+  mediaHint,
+  SaveStatus,
+  SELECT_CLASS,
+} from "./fields";
+import { ImpactNotice } from "./impact-notice";
+import { MarkdownField } from "./markdown-field";
+import { QuestionsEditor } from "./quiz-editor";
+import type { LessonRecord, QuestionRecord } from "./types";
 import { useAutosave } from "./use-autosave";
 
 const MEDIA_FIELDS: MediaField[] = ["vimeoId", "youtubeId", "videoUrl"];
 
-type TextField = "title" | "resourceUrl" | "resourceLabel";
+type TextField = "title" | "resourceUrl" | "resourceLabel" | "body";
 
 /** One lesson in a module card. Every field saves by itself, like the rest of the editor. */
 export function LessonRow({
@@ -28,7 +44,9 @@ export function LessonRow({
   index,
   count,
   learners,
+  learnerImpact,
   onChange,
+  onQuestionsChange,
   onMove,
   onDeleted,
   dragItemProps,
@@ -40,19 +58,27 @@ export function LessonRow({
   count: number;
   /** Learners with progress on this lesson. */
   learners: number;
+  /** Who a stricter rule affects (learners who started or completed the course). */
+  learnerImpact: LearnerImpact | null;
   onChange: (patch: Partial<LessonRecord>) => void;
+  onQuestionsChange: (update: (questions: QuestionRecord[]) => QuestionRecord[]) => void;
   onMove: (direction: "up" | "down") => void;
   onDeleted: () => void;
   dragItemProps: React.HTMLAttributes<HTMLDivElement>;
   dragHandleProps: React.ButtonHTMLAttributes<HTMLButtonElement>;
   dragClass: string;
 }) {
-  const { state, run, clear } = useAutosave();
+  const { state, run, fail, clear } = useAutosave();
   const savedRef = useRef(lesson);
   const [durationSource, setDurationSource] = useState<DurationSource>({ kind: "saved" });
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const source = MEDIA_SOURCES[lesson.mediaType];
   const video = mediaValue(lesson);
+  const [passInput, setPassInput] = useState(String(lesson.passPercent));
+  const [attemptsInput, setAttemptsInput] = useState(
+    lesson.maxAttempts === null ? "" : String(lesson.maxAttempts),
+  );
+  const setupProblem = lessonSetupProblem(lesson);
 
   async function save(key: string, data: Partial<LessonRecord>) {
     const result = await run(key, () =>
@@ -63,8 +89,9 @@ export function LessonRow({
     return result.data;
   }
 
-  function saveText(field: TextField) {
-    const value = (lesson[field] ?? "").trim();
+  /** Saves a text field; `typed` is a value set this moment (an upload), not yet in `lesson`. */
+  function saveText(field: TextField, typed?: string) {
+    const value = (typed ?? lesson[field] ?? "").trim();
     if (value === (savedRef.current[field] ?? "")) return clear(field);
     void save(field, { [field]: value }).then((saved) => {
       // The server tidies what it keeps (blank links become empty): show that.
@@ -90,9 +117,10 @@ export function LessonRow({
     });
   }
 
-  async function saveMedia() {
+  /** Saves the video; `typed` is a value set this moment (an upload), not yet in `lesson`. */
+  async function saveMedia(typed?: string) {
     const field = source.field;
-    const value = lesson[field]?.trim() ?? "";
+    const value = (typed ?? lesson[field])?.trim() ?? "";
     if (!value) return;
     const saved = savedRef.current;
     if (saved.mediaType === lesson.mediaType && saved[field] === value) return clear("media");
@@ -145,6 +173,43 @@ export function LessonRow({
     });
   }
 
+  function changeType(type: LessonType) {
+    const previous = lesson.type;
+    onChange({ type });
+    void save("type", { type }).then((saved) => {
+      if (!saved) onChange({ type: previous });
+    });
+  }
+
+  function savePassPercent() {
+    const value = Number(passInput.trim());
+    if (!/^\d+$/.test(passInput.trim()) || value < 1 || value > 100) {
+      return fail("passPercent", "Enter the pass mark as a whole percent from 1 to 100.");
+    }
+    if (value === savedRef.current.passPercent) return clear("passPercent");
+    onChange({ passPercent: value });
+    void save("passPercent", { passPercent: value });
+  }
+
+  function saveMaxAttempts() {
+    const typed = attemptsInput.trim();
+    const value = typed === "" ? null : Number(typed);
+    if (value !== null && (!/^\d+$/.test(typed) || value < 1 || value > 100)) {
+      return fail(
+        "maxAttempts",
+        "Enter the number of attempts allowed (1 to 100), or leave it empty for unlimited.",
+      );
+    }
+    if (value === savedRef.current.maxAttempts) return clear("maxAttempts");
+    onChange({ maxAttempts: value });
+    void save("maxAttempts", { maxAttempts: value });
+  }
+
+  const passRaised =
+    lesson.type === "QUIZ" && Number(passInput) > savedRef.current.passPercent && learnerImpact
+      ? requirementImpactMessage(learnerImpact)
+      : null;
+
   const leaveOnEnter = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "Enter") event.currentTarget.blur();
   };
@@ -161,7 +226,7 @@ export function LessonRow({
             {...dragHandleProps}
           />
           <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            Lesson {index + 1}
+            Lesson {index + 1} · {lessonTypeLabel(lesson.type)}
           </p>
         </div>
         <SaveStatus state={state} />
@@ -177,23 +242,22 @@ export function LessonRow({
           onKeyDown={leaveOnEnter}
         />
 
-        <select
-          aria-label="Video source"
-          className={SELECT_CLASS}
-          value={lesson.mediaType}
-          onChange={(event) => changeMediaType(event.target.value as LessonMediaType)}
-        >
-          <MediaTypeOptions />
-        </select>
-
-        <Input
-          aria-label={source.inputLabel}
-          value={video}
-          placeholder={source.placeholder}
-          onChange={(event) => onChange({ [source.field]: event.target.value })}
-          onBlur={() => void saveMedia()}
-          onKeyDown={leaveOnEnter}
-        />
+        <div className="space-y-1">
+          <select
+            aria-label="Lesson type"
+            className={SELECT_CLASS}
+            value={lesson.type}
+            disabled={learners > 0}
+            onChange={(event) => changeType(event.target.value as LessonType)}
+          >
+            <LessonTypeOptions />
+          </select>
+          {learners > 0 ? (
+            <Hint>
+              Learners have started this lesson, so its type can't change. Add a new lesson instead.
+            </Hint>
+          ) : null}
+        </div>
 
         <label className="flex min-h-11 items-center gap-3 text-sm">
           <Checkbox
@@ -203,26 +267,142 @@ export function LessonRow({
           Required lesson
         </label>
 
-        <div className="md:col-span-2">
-          <DurationField
-            seconds={lesson.durationSeconds}
-            source={durationSource}
-            onCommit={commitDuration}
-            canDetect={Boolean(video.trim())}
-            onDetect={() =>
-              void readDuration(lesson.mediaType, video.trim(), lesson.durationSeconds)
-            }
-          />
-        </div>
+        {lesson.type === "VIDEO" ? (
+          <>
+            <select
+              aria-label="Video source"
+              className={SELECT_CLASS}
+              value={lesson.mediaType}
+              onChange={(event) => changeMediaType(event.target.value as LessonMediaType)}
+            >
+              <MediaTypeOptions />
+            </select>
 
-        <Input
-          aria-label="Lesson link URL"
-          value={lesson.resourceUrl ?? ""}
-          placeholder="Link (optional), e.g. /files/agenda.pdf"
-          onChange={(event) => onChange({ resourceUrl: event.target.value })}
-          onBlur={() => saveText("resourceUrl")}
-          onKeyDown={leaveOnEnter}
-        />
+            {source.field === "videoUrl" ? (
+              <UploadField
+                purpose="video"
+                label="Upload an MP4 video for this lesson"
+                onUploaded={(file) => {
+                  onChange({ videoUrl: file.url });
+                  void saveMedia(file.url);
+                }}
+              >
+                <Input
+                  aria-label={source.inputLabel}
+                  value={video}
+                  placeholder={source.placeholder}
+                  onChange={(event) => onChange({ [source.field]: event.target.value })}
+                  onBlur={() => void saveMedia()}
+                  onKeyDown={leaveOnEnter}
+                />
+              </UploadField>
+            ) : (
+              <Input
+                aria-label={source.inputLabel}
+                value={video}
+                placeholder={source.placeholder}
+                onChange={(event) => onChange({ [source.field]: event.target.value })}
+                onBlur={() => void saveMedia()}
+                onKeyDown={leaveOnEnter}
+              />
+            )}
+
+            <div className="md:col-span-2">
+              <DurationField
+                seconds={lesson.durationSeconds}
+                source={durationSource}
+                onCommit={commitDuration}
+                canDetect={Boolean(video.trim())}
+                onDetect={() =>
+                  void readDuration(lesson.mediaType, video.trim(), lesson.durationSeconds)
+                }
+              />
+            </div>
+          </>
+        ) : lesson.type === "READING" ? (
+          <div className="md:col-span-2">
+            <MarkdownField
+              label="Reading text"
+              value={lesson.body ?? ""}
+              showReadingTime
+              placeholder="Write the reading in Markdown…"
+              minRows={12}
+              onChange={(body) => onChange({ body })}
+              onBlur={() => saveText("body")}
+            />
+          </div>
+        ) : (
+          <div className="space-y-3 md:col-span-2">
+            <MarkdownField
+              label="Introduction (optional)"
+              value={lesson.body ?? ""}
+              placeholder="Shown above the questions, e.g. what the quiz covers"
+              minRows={3}
+              onChange={(body) => onChange({ body })}
+              onBlur={() => saveText("body")}
+            />
+            <div className="grid gap-3 md:grid-cols-2">
+              <div className="space-y-1">
+                <Label htmlFor={`${lesson.id}-pass`}>Pass mark (%)</Label>
+                <Input
+                  id={`${lesson.id}-pass`}
+                  inputMode="numeric"
+                  value={passInput}
+                  onChange={(event) => setPassInput(event.target.value)}
+                  onBlur={savePassPercent}
+                  onKeyDown={leaveOnEnter}
+                />
+                <Hint>The score needed to pass and complete the lesson.</Hint>
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor={`${lesson.id}-attempts`}>Attempts allowed</Label>
+                <Input
+                  id={`${lesson.id}-attempts`}
+                  inputMode="numeric"
+                  value={attemptsInput}
+                  placeholder="Unlimited"
+                  onChange={(event) => setAttemptsInput(event.target.value)}
+                  onBlur={saveMaxAttempts}
+                  onKeyDown={leaveOnEnter}
+                />
+                <Hint>
+                  Leave empty for unlimited attempts, so learners can keep trying. Correct answers
+                  are shown once they pass or run out of attempts.
+                </Hint>
+              </div>
+            </div>
+            <ImpactNotice
+              message={
+                passRaised
+                  ? `${passRaised} Learners who already passed this quiz stay passed.`
+                  : null
+              }
+            />
+            <QuestionsEditor
+              lessonId={lesson.id}
+              questions={lesson.questions}
+              onChange={onQuestionsChange}
+            />
+          </div>
+        )}
+
+        <UploadField
+          purpose="file"
+          label="Upload a file for this lesson's link"
+          onUploaded={(file) => {
+            onChange({ resourceUrl: file.url });
+            saveText("resourceUrl", file.url);
+          }}
+        >
+          <Input
+            aria-label="Lesson link URL"
+            value={lesson.resourceUrl ?? ""}
+            placeholder="Link (optional): upload a file or paste a link"
+            onChange={(event) => onChange({ resourceUrl: event.target.value })}
+            onBlur={() => saveText("resourceUrl")}
+            onKeyDown={leaveOnEnter}
+          />
+        </UploadField>
         <Input
           aria-label="Lesson link label"
           value={lesson.resourceLabel ?? ""}
@@ -233,22 +413,9 @@ export function LessonRow({
         />
       </div>
 
-      {lesson.durationSeconds <= 0 ? (
-        <p className="text-xs text-destructive">
-          Set the duration: without it learners can't complete this lesson.
-        </p>
-      ) : null}
-      {!video ? (
-        <p className="text-xs text-destructive">
-          Add the {source.inputLabel.toLowerCase()}: learners will see no video.
-        </p>
-      ) : null}
-      <Hint>{source.hint}</Hint>
-      <Hint>
-        Optional link: a download or page for this lesson, shown as a button under the video. Use a
-        path on this site (/files/name.pdf, from public/files/) or an https:// link. Without a label
-        the button says "Open resource".
-      </Hint>
+      {setupProblem ? <p className="text-xs text-destructive">{setupProblem}</p> : null}
+      {lesson.type === "VIDEO" ? <Hint>{mediaHint(lesson.mediaType)}</Hint> : null}
+      <Hint>{LESSON_LINK_HINT}</Hint>
       <Hint>Optional lessons don't count towards completion or the course percentage.</Hint>
 
       <div className="flex flex-wrap gap-2">

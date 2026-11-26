@@ -2,8 +2,8 @@
 
 TLI runs on the Hetzner server as the compose stack in [compose.yml](compose.yml), in
 `~/stacks/tli`: the app (container `tli`, a standalone Next.js server on `127.0.0.1:8095`,
-read-only filesystem) and its own PostgreSQL 16 (`tli-db-1`, reachable only inside the stack,
-volume `tli_pgdata`). nginx on the host serves https://tli.devinpearson.me and proxies to the app.
+read-only filesystem except the uploads volume `tli_uploads`) and its own PostgreSQL 16
+(`tli-db-1`, reachable only inside the stack, volume `tli_pgdata`). nginx on the host serves https://tli.devinpearson.me and proxies to the app.
 The server's monitoring should require both containers and probe `/api/health`, which also checks
 the database.
 
@@ -72,6 +72,65 @@ buttons (`List-Unsubscribe` with `List-Unsubscribe-Post`, RFC 8058), POST to the
 and Yahoo only show their button for mail that passes DKIM, so sign mail from `EMAIL_FROM`'s
 domain.
 
+## Uploads
+
+Admins upload lesson videos and downloads from the course editor (Upload buttons beside the video
+and file URL fields); `/admin/uploads` lists them with where they're used, and deletes unused ones.
+The rules are in [../src/lib/uploads.ts](../src/lib/uploads.ts):
+
+- **Types**, decided from the file's first bytes (never the name or the browser's Content-Type):
+  MP4 video (an `ftyp` box with an MP4 brand; QuickTime `.mov` is refused) up to 500 MB; PDF,
+  Word, PowerPoint and Excel (`.docx`/`.pptx`/`.xlsx`: a ZIP plus the extension) up to 25 MB; PNG
+  and JPEG up to 10 MB.
+- **Storage:** `UPLOADS_DIR` (`/app/uploads` in the image), the named volume `tli_uploads` in
+  [compose.yml](compose.yml). Files get random names (`<32 hex>.<ext>`); the `Upload` table keeps
+  the original name, type, size and uploader. Uploads and deletions are in the audit log.
+- **Serving:** `/uploads/<name>`, to signed-in users only, with `Range` support (video seeking),
+  ETag/Last-Modified and `Cache-Control: private`. Documents download; videos and images open
+  inline.
+- **nginx** must let the bodies through. In the TLI site (Ansible), for the upload endpoint at
+  least:
+
+  ```nginx
+  location = /api/admin/uploads/file.upload {
+      client_max_body_size 510m;      # nginx's default is 1m
+      proxy_request_buffering off;    # stream to the app instead of spooling to nginx's disk
+      proxy_read_timeout 600s;
+      proxy_send_timeout 600s;
+      proxy_pass http://127.0.0.1:8095;
+      # plus the same proxy_set_header lines as the main location
+  }
+  ```
+
+  Without it nginx answers `413 Request Entity Too Large` for anything over 1 MB.
+- **Disk:** check free space on the server before a season of video uploads
+  (`docker system df -v | grep tli_uploads`).
+
+## Backups
+
+Back up **both** volumes: the database and the uploads. A database restore without the uploads
+leaves lessons pointing at missing files (learners get 404s), and the reverse leaves files that
+nothing lists. Take them together:
+
+```bash
+cd ~/stacks/tli
+docker compose exec -T db pg_dump -U tli -Fc tli > "tli-$(date +%F).dump"
+docker run --rm -v tli_uploads:/uploads:ro -v "$PWD":/backup alpine \
+  tar czf "/backup/tli-uploads-$(date +%F).tgz" -C /uploads .
+```
+
+Restore the uploads into the volume with the app stopped:
+
+```bash
+docker compose stop app
+docker run --rm -v tli_uploads:/uploads -v "$PWD":/backup alpine \
+  sh -c 'tar xzf /backup/tli-uploads-YYYY-MM-DD.tgz -C /uploads && chown -R 1000:1000 /uploads'
+docker compose start app
+```
+
+Partial uploads are written as hidden `.*.part` files and removed when an upload fails; any left
+by a crash can be deleted (`docker compose exec app sh -c 'rm -f /app/uploads/.*.part'`).
+
 ## Rate limits and security headers
 
 - **Rate limits** ([../src/lib/rate-limit.ts](../src/lib/rate-limit.ts)): registration is limited
@@ -107,7 +166,7 @@ cd ~/stacks/tli
 docker compose ps
 docker compose logs -f app
 docker compose exec db psql -U tli -d tli -c '\dt'
-docker compose exec db pg_dump -U tli -Fc tli > tli.dump   # backup
+docker compose exec db pg_dump -U tli -Fc tli > tli.dump   # database only: see Backups
 ```
 
 ## History

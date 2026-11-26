@@ -283,3 +283,80 @@ export async function getAdminOverview(
     dropOff,
   };
 }
+
+// --- Quiz results (/admin/reports) ------------------------------------------------------------
+
+export type QuizRef = { lessonId: string; lessonTitle: string; courseTitle: string };
+
+export type QuizStats = QuizRef & {
+  attempts: number;
+  /** Learners with at least one attempt. */
+  learners: number;
+  /** Learners with a passing attempt. */
+  passed: number;
+  /** Passed as a share of the learners who tried; null when nobody has. */
+  passRate: number | null;
+  /** Attempts per learner, to one decimal; null when nobody has tried. */
+  attemptsPerLearner: number | null;
+};
+
+/** One row per quiz, in the order given, with its attempt counts (0 for quizzes nobody took). */
+export function summariseQuizzes(
+  quizzes: QuizRef[],
+  counts: { lessonId: string; attempts: number; learners: number; passed: number }[],
+): QuizStats[] {
+  const byLesson = new Map(counts.map((row) => [row.lessonId, row]));
+  return quizzes.map((quiz) => {
+    const row = byLesson.get(quiz.lessonId);
+    const attempts = Number(row?.attempts ?? 0);
+    const learners = Number(row?.learners ?? 0);
+    const passed = Number(row?.passed ?? 0);
+    return {
+      ...quiz,
+      attempts,
+      learners,
+      passed,
+      passRate: rate(passed, learners),
+      attemptsPerLearner: learners > 0 ? Math.round((attempts / learners) * 10) / 10 : null,
+    };
+  });
+}
+
+/** Every quiz lesson with its pass rate and attempts: one groupBy-style query, counts only. */
+export async function getQuizStats(): Promise<QuizStats[]> {
+  const { prisma } = await import("@/lib/prisma");
+  const [lessons, counts] = await Promise.all([
+    prisma.lesson.findMany({
+      where: { type: "QUIZ" },
+      select: {
+        id: true,
+        title: true,
+        sortOrder: true,
+        module: { select: { sortOrder: true, course: { select: { title: true } } } },
+      },
+    }),
+    prisma.$queryRaw<{ lessonId: string; attempts: number; learners: number; passed: number }[]>`
+      SELECT "lessonId",
+        count(*)::int AS attempts,
+        count(DISTINCT "userId")::int AS learners,
+        count(DISTINCT "userId") FILTER (WHERE passed)::int AS passed
+      FROM "QuizAttempt"
+      GROUP BY "lessonId"`,
+  ]);
+  const ordered = lessons
+    .slice()
+    .sort(
+      (a, b) =>
+        a.module.course.title.localeCompare(b.module.course.title) ||
+        a.module.sortOrder - b.module.sortOrder ||
+        a.sortOrder - b.sortOrder,
+    );
+  return summariseQuizzes(
+    ordered.map((lesson) => ({
+      lessonId: lesson.id,
+      lessonTitle: lesson.title,
+      courseTitle: lesson.module.course.title,
+    })),
+    counts,
+  );
+}

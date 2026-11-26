@@ -1,6 +1,6 @@
 "use client";
 
-import { LessonMediaType } from "@prisma/client";
+import { LessonMediaType, LessonType } from "@prisma/client";
 import { GripVertical } from "lucide-react";
 
 import { Checkbox } from "@/components/ui/checkbox";
@@ -74,12 +74,42 @@ export function Announcement({ message }: { message: string }) {
 export const SELECT_CLASS =
   "min-h-11 w-full rounded-lg border border-input bg-transparent px-2.5 text-base md:text-sm";
 
+/**
+ * The help under the video field. MP4s are now uploaded (src/lib/uploads.ts), so the local hint
+ * replaces MEDIA_SOURCES.LOCAL.hint, which still describes copying files into public/videos/.
+ */
+export function mediaHint(mediaType: LessonMediaType): string {
+  return mediaType === LessonMediaType.LOCAL
+    ? "Upload an MP4 (H.264 video, up to 500 MB) with the Upload button, or enter a direct https:// link to an .mp4 file. Uploaded files can only be watched by signed-in users."
+    : MEDIA_SOURCES[mediaType].hint;
+}
+
+export const LESSON_LINK_HINT =
+  'Optional link: a download or page for this lesson, shown as a button under the video. Upload a file (PDF, Word, PowerPoint or Excel up to 25 MB, PNG or JPEG up to 10 MB), or enter a path on this site or an https:// link. Without a label the button says "Open resource".';
+
+export const MODULE_DOWNLOAD_HINT =
+  "Optional download, such as a checklist or slides: upload a file (PDF, Word, PowerPoint or Excel up to 25 MB, PNG or JPEG up to 10 MB), or enter a path on this site or an https:// link. The label is the button text learners see.";
+
 const MEDIA_TYPES = [LessonMediaType.VIMEO, LessonMediaType.YOUTUBE, LessonMediaType.LOCAL];
 
 export function MediaTypeOptions() {
   return MEDIA_TYPES.map((type) => (
     <option key={type} value={type}>
       {MEDIA_SOURCES[type].name}
+    </option>
+  ));
+}
+
+const LESSON_TYPES = [
+  { type: LessonType.VIDEO, name: "Video" },
+  { type: LessonType.READING, name: "Reading (text)" },
+  { type: LessonType.QUIZ, name: "Quiz" },
+];
+
+export function LessonTypeOptions() {
+  return LESSON_TYPES.map(({ type, name }) => (
+    <option key={type} value={type}>
+      {name}
     </option>
   ));
 }

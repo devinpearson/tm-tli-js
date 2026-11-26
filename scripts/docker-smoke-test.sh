@@ -11,7 +11,8 @@ PG_IMAGE="postgres:16.15-alpine"
 base="http://127.0.0.1:$PORT"
 
 cleanup() {
-  docker rm -f "$RUN_ID-app" "$RUN_ID-db" "$RUN_ID-nodb" >/dev/null 2>&1 || true
+  # -v also removes the app's anonymous uploads volume.
+  docker rm -fv "$RUN_ID-app" "$RUN_ID-db" "$RUN_ID-nodb" >/dev/null 2>&1 || true
   docker network rm "$NET" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -38,9 +39,9 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 
-# Same restrictions as deploy/compose.yml.
+# Same restrictions as deploy/compose.yml, with a fresh volume for uploads like its `uploads`.
 docker run -d --name "$RUN_ID-app" --network "$NET" -p "127.0.0.1:$PORT:3000" \
-  --read-only --tmpfs /tmp --tmpfs /app/.next/cache:uid=1000,gid=1000 \
+  --read-only --tmpfs /tmp --tmpfs /app/.next/cache:uid=1000,gid=1000 -v /app/uploads \
   -e POSTGRES_HOST="$RUN_ID-db" -e POSTGRES_DB=tli -e POSTGRES_USER=tli \
   -e POSTGRES_PASSWORD=smoke -e AUTH_SECRET=smoke-secret -e AUTH_URL="$base" \
   "$IMAGE" >/dev/null
@@ -81,7 +82,22 @@ pending=$(count_rows PendingRegistration)
 [ "$users" = "0" ] && [ "$pending" = "1" ] ||
   fail "registration should leave 0 users and 1 pending (got $users and $pending)"
 
-echo "5. Sends security headers and rate-limits registration"
+echo "5. Can write uploads, and only signed-in users read them"
+docker exec "$RUN_ID-app" sh -c 'touch /app/uploads/.smoke && rm /app/uploads/.smoke' ||
+  fail "the app cannot write to its uploads volume (/app/uploads)"
+if docker exec "$RUN_ID-app" touch /app/.smoke 2>/dev/null; then
+  fail "the app's filesystem is writable outside the uploads volume"
+fi
+upload_name="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n').mp4"
+code=$(curl -s -o /dev/null -w '%{http_code}' "$base/uploads/$upload_name")
+[ "$code" = "401" ] || fail "GET /uploads/<name> without a session returned $code, not 401"
+code=$(curl -s -o /dev/null -w '%{http_code}' "$base/uploads/..%2F..%2Fetc%2Fpasswd")
+[ "$code" = "401" ] || [ "$code" = "404" ] || fail "a path-traversal upload name returned $code"
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'x-upload-name: a.mp4' \
+  --data-binary 'not a video' "$base/api/admin/uploads/file.upload?for=video")
+[ "$code" = "403" ] || fail "an upload without a session returned $code, not 403"
+
+echo "6. Sends security headers and rate-limits registration"
 # Read the headers first: with pipefail, `curl | grep -q` fails when grep exits early.
 login_headers=$(curl -fsS -D - -o /dev/null "$base/login")
 grep -qi '^content-security-policy:.*frame-ancestors' <<<"$login_headers" ||

@@ -7,6 +7,11 @@ import { ButtonLink } from "@/components/ui/button-link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  type AudienceCompletion,
+  formatAudienceCompletion,
+  forWhomLabel,
+} from "@/lib/recommendations";
 
 export function CreateCourseForm() {
   const router = useRouter();
@@ -76,6 +81,8 @@ type CourseListItem = {
   slug: string;
   published: boolean;
   _count: { courseProgress: number };
+  targetRoles: string[];
+  audience: AudienceCompletion;
 };
 
 export function CourseList({ courses }: { courses: CourseListItem[] }) {
@@ -91,6 +98,10 @@ export function CourseList({ courses }: { courses: CourseListItem[] }) {
                   {course.published ? "Published" : "Draft (hidden from learners)"} · /courses/
                   {course.slug} · {course._count.courseProgress} enrolled
                 </CardDescription>
+                <p className="mt-1 text-sm">{forWhomLabel(course.targetRoles)}</p>
+                <p className="text-sm text-muted-foreground">
+                  {formatAudienceCompletion(course.targetRoles, course.audience)}
+                </p>
               </div>
               <div className="flex flex-wrap gap-2">
                 <ButtonLink href={`/admin/courses/${course.id}`} variant="outline">

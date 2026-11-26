@@ -1,6 +1,7 @@
 import { type CourseProgress, type LessonProgress, Prisma } from "@prisma/client";
-import type { CourseWithContent } from "@/lib/courses";
+import { type CourseWithContent, getLearnerCourseState } from "@/lib/courses";
 import { prisma } from "@/lib/prisma";
+import { type AudienceCompletion, audienceCompletion, groupByRole } from "@/lib/recommendations";
 import {
   cursorAfter,
   paginate,
@@ -76,6 +77,32 @@ export async function getDashboardData(userId: string) {
 
 export type DashboardData = Awaited<ReturnType<typeof getDashboardData>>;
 
+/**
+ * The published courses as one learner sees them (dashboard and course list): each with its
+ * state (completed stays completed, see getLearnerCourseState), split into the courses aimed at
+ * the learner's officer role and the rest.
+ */
+export async function getLearnerCourses(userId: string) {
+  const [user, data] = await Promise.all([
+    prisma.user.findUnique({ where: { id: userId }, select: { officerRole: true } }),
+    getDashboardData(userId),
+  ]);
+  const officerRole = user?.officerRole?.trim() || null;
+  const progressByCourse = mapProgress(data.courseProgressList);
+  const lessonProgressMap = mapLessonProgress(data.lessonProgressList);
+  const items = data.courses.map((course) => {
+    const progress = progressByCourse.get(course.id) ?? null;
+    return { course, progress, state: getLearnerCourseState(course, progress, lessonProgressMap) };
+  });
+  return {
+    officerRole,
+    lessonProgressMap,
+    ...groupByRole(items, officerRole, (item) => item.course.targetRoles),
+  };
+}
+
+export type LearnerCourses = Awaited<ReturnType<typeof getLearnerCourses>>;
+
 export function mapProgress(progress: CourseProgress[]): Map<string, CourseProgress> {
   return new Map(progress.map((item) => [item.courseId, item]));
 }
@@ -117,13 +144,63 @@ export async function getAllCoursesAdmin() {
   });
 }
 
+/**
+ * For each course, how many learners its target roles cover and how many of them have completed
+ * it (see audienceCompletion). Two grouped counts, whatever the number of learners.
+ */
+export async function getCourseAudienceCounts(
+  courses: { id: string; targetRoles: string[] }[],
+): Promise<Map<string, AudienceCompletion>> {
+  const result = new Map<string, AudienceCompletion>();
+  if (courses.length === 0) return result;
+  const [byRole, completedRows] = await Promise.all([
+    prisma.user.groupBy({ by: ["officerRole"], _count: { _all: true } }),
+    prisma.$queryRaw<{ courseId: string; officerRole: string | null; count: number }[]>`
+      SELECT cp."courseId", u."officerRole", count(*)::int AS count
+      FROM "CourseProgress" cp
+      JOIN "User" u ON u.id = cp."userId"
+      WHERE cp."completedAt" IS NOT NULL
+        AND cp."courseId" IN (${Prisma.join(courses.map((course) => course.id))})
+      GROUP BY cp."courseId", u."officerRole"
+    `,
+  ]);
+  const learnersByRole = new Map(byRole.map((row) => [row.officerRole, row._count._all]));
+  const completedByCourse = new Map<string, Map<string | null, number>>();
+  for (const row of completedRows) {
+    const counts = completedByCourse.get(row.courseId) ?? new Map<string | null, number>();
+    counts.set(row.officerRole, row.count);
+    completedByCourse.set(row.courseId, counts);
+  }
+  for (const course of courses) {
+    result.set(
+      course.id,
+      audienceCompletion(
+        course.targetRoles,
+        learnersByRole,
+        completedByCourse.get(course.id) ?? new Map(),
+      ),
+    );
+  }
+  return result;
+}
+
 export async function getCourseAdmin(id: string) {
   return prisma.course.findUnique({
     where: { id },
     include: {
       modules: {
         orderBy: { sortOrder: "asc" },
-        include: { lessons: { orderBy: { sortOrder: "asc" } } },
+        include: {
+          lessons: {
+            orderBy: { sortOrder: "asc" },
+            include: {
+              questions: {
+                orderBy: { sortOrder: "asc" },
+                include: { options: { orderBy: { sortOrder: "asc" } } },
+              },
+            },
+          },
+        },
       },
     },
   });
@@ -172,8 +249,8 @@ export async function countReportRows(filters: ReportFilters): Promise<number> {
  * Only the selected rows get their percent computed: per row, a lateral subquery sums the lesson
  * percents over the course's required lessons, left-joined to that learner's LessonProgress, so
  * no lesson progress is loaded into memory. The per-lesson expression is sqlLessonPercent in
- * src/lib/reports.ts (same double-precision maths and Math.round's halves-up rounding as
- * getLessonPercent); toReportRow does the last step, Math.round(sum / count), as
+ * src/lib/reports.ts (reading and quiz lessons: 100 when completed, else 0; videos: the same
+ * double-precision maths and Math.round's halves-up rounding as getLessonPercent); toReportRow does the last step, Math.round(sum / count), as
  * computeCoursePercent does.
  */
 export async function getReportRows(
@@ -221,6 +298,7 @@ export async function getReportRows(
         coalesce(sum(lesson.percent), 0)::int AS "lessonPercentSum"
       FROM (
         SELECT CASE
+          WHEN l.type <> 'VIDEO' THEN CASE WHEN coalesce(lp.completed, false) THEN 100 ELSE 0 END
           WHEN l."durationSeconds" = 0 THEN 0
           ELSE least(100, floor(x.v) + CASE WHEN x.v - floor(x.v) >= 0.5 THEN 1 ELSE 0 END)
         END AS percent

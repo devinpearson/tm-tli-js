@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-import { mediaValue } from "@/lib/lesson-media";
+import { lessonSetupProblem } from "@/lib/lesson-setup";
 
 import { CourseSettingsSection } from "./course-editor/course-settings";
 import { DeleteCourseSection } from "./course-editor/delete-course";
@@ -33,7 +33,7 @@ export function CourseEditor({
 
   const lessonProblems = modules
     .flatMap((item) => item.lessons)
-    .filter((lesson) => lesson.durationSeconds <= 0 || !mediaValue(lesson)).length;
+    .filter((lesson) => lessonSetupProblem(lesson) !== null).length;
 
   return (
     <div className="space-y-6">

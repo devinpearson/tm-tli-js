@@ -169,17 +169,32 @@ the learner's club and role) written by `completeCourse` in `src/lib/completions
 
 ## Wave 3: building courses
 
-**Status, 26 November 2026: 3.2 and 3.3 are done. 3.1 is next and will store uploads on a Docker
-volume on the server (decided 26 November 2026). 3.4, 3.5 and 3.6 build on the split editor.**
+**Status, 26 November 2026: wave 3 is complete.** Uploads live on a Docker volume on the server
+(decided 26 November 2026).
 
+- 3.4: lessons are VIDEO, READING (Markdown, rendered with react-markdown, raw HTML skipped) or
+  QUIZ (single or multiple answer, pass mark, optional attempt limit). A reading is complete when
+  marked read, a quiz when passed (`LessonProgress.completed`; the best score is kept in
+  `percentComplete`); either counts 100% or 0% towards the course percent, in
+  `src/lib/courses.ts` and the report SQL alike. Estimated time: reading at 200 words a minute,
+  2 minutes per quiz. Grading is in `src/lib/quiz.ts`; correct options are only shown once the
+  learner has passed or used every attempt. Quiz pass rates are on /admin/reports.
 - 3.3: the editor is split into `src/components/admin/course-editor/`. Everything saves itself
   (fields on blur, checkboxes and ordering at once), with a per-section saved state. Modules and
   courses can be deleted (audited), modules and lessons reordered by drag, keys or buttons, and
   admins can preview drafts (no progress recorded, attestation and retake refused).
 - 3.2: durations are read from Vimeo (oEmbed via the server), YouTube (hidden player) and MP4
   files, shown as m:ss and still editable.
+- 3.1: MP4 (500 MB), PDF and Office documents (25 MB) and PNG/JPEG (10 MB), recognised from
+  their bytes, streamed to the `tli_uploads` volume and served to signed-in users with range
+  requests. Admin page at `/admin/uploads`. On the server, nginx must allow large bodies on
+  `/api/admin/uploads/file.upload` and backups must include the volume (`deploy/README.md`).
+- 3.5: courses can target officer roles; learners see "Recommended for your role" first and
+  every course stays open to all. Admins see completion among the target audience.
+- 3.6: completed learners stay Completed at 100% (pages, reports, lesson locking) after a course
+  changes; the editor shows how many learners a stricter requirement affects before saving.
 
-### 3.1 Uploads instead of files baked into the image (L)
+### 3.1 Uploads instead of files baked into the image (L) — done
 
 - **Problem:** local videos and downloads must be placed in `public/`, which is part of the
   Docker image and read-only in production. An admin can't add an MP4 or a PDF without a deploy.
@@ -205,7 +220,7 @@ volume on the server (decided 26 November 2026). 3.4, 3.5 and 3.6 build on the s
   870-line `course-editor.tsx` into settings, module and lesson components first.
 - **Conflicts:** 3.2 and 3.4. Do this one first.
 
-### 3.4 Lessons that aren't videos, and quizzes (L)
+### 3.4 Lessons that aren't videos, and quizzes (L) — done
 
 - **Problem:** a lesson is exactly one video. Good officer training mixes short readings,
   downloads and a knowledge check; every LMS above has quizzes.
@@ -214,7 +229,7 @@ volume on the server (decided 26 November 2026). 3.4, 3.5 and 3.6 build on the s
   checks are worth having per officer role.
 - **Schema change.**
 
-### 3.5 Courses for specific roles (M)
+### 3.5 Courses for specific roles (M) — done
 
 - **Problem:** every learner sees every course. A Treasurer and an Area Director need different
   training.
@@ -222,7 +237,7 @@ volume on the server (decided 26 November 2026). 3.4, 3.5 and 3.6 build on the s
   show "recommended for you" first on the dashboard, and report against the targeted audience.
 - **Schema change.**
 
-### 3.6 Protect completions when a course changes (M)
+### 3.6 Protect completions when a course changes (M) — done
 
 - **Problem:** editing a published course (a new required lesson, a longer duration) changes the
   percentages of people who already completed it.

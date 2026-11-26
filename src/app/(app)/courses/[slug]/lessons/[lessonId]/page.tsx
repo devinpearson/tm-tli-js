@@ -2,14 +2,30 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
 import { PreviewBanner } from "@/components/admin/course-editor/preview-banner";
-import { LessonOutlineSheet, UpNextLink } from "@/components/course/lesson-outline-sheet";
+import {
+  LessonOutlineSheet,
+  LessonOutlineSidebar,
+  UpNextLink,
+} from "@/components/course/lesson-outline-sheet";
 import { LocalVideoPlayer } from "@/components/course/local-video-player";
+import { MarkReadButton } from "@/components/course/mark-read-button";
+import { MarkdownBody } from "@/components/course/markdown-body";
+import { QuizPlayer } from "@/components/course/quiz-player";
 import { VimeoPlayer } from "@/components/course/vimeo-player";
 import { YouTubePlayer } from "@/components/course/youtube-player";
 import { ButtonLink, ExternalButtonLink } from "@/components/ui/button-link";
 import { requireAdmin } from "@/lib/admin";
 import { auth } from "@/lib/auth";
-import { flattenLessons, getLockedLessonIds, getNextLesson } from "@/lib/courses";
+import {
+  flattenLessons,
+  formatReadingTime,
+  getLockedLessonIds,
+  getNextLesson,
+  readingTimeSeconds,
+  withoutReadingText,
+} from "@/lib/courses";
+import { getQuizStateFor } from "@/lib/lesson-activity";
+import { prisma } from "@/lib/prisma";
 import {
   ensureCourseProgress,
   getLessonWithCourse,
@@ -47,23 +63,46 @@ export default async function LessonPage({
   const currentProgress = lessonProgressMap.get(lessonId);
 
   const lessons = flattenLessons(course);
-  const lockedIds = getLockedLessonIds(course, lessonProgressMap);
+  // Someone who has completed the course isn't held back by lessons added afterwards.
+  const completed = await prisma.courseProgress.findUnique({
+    where: { userId_courseId: { userId: session.user.id, courseId: course.id } },
+    select: { completedAt: true },
+  });
+  const lockedIds = completed?.completedAt
+    ? new Set<string>()
+    : getLockedLessonIds(course, lessonProgressMap);
   const locked = lockedIds.has(lessonId);
   const unlockWith = locked
     ? getNextLesson(course, lessonProgressMap, course.minWatchPercent)
     : null;
   const currentIndex = lessons.findIndex((lesson) => lesson.id === lessonId);
   const nextLesson = currentIndex >= 0 ? lessons[currentIndex + 1] : undefined;
+  const quiz =
+    lessonData.type === "QUIZ" && !locked
+      ? await getQuizStateFor(lessonData, preview ? null : session.user.id)
+      : null;
+  const isVideo = lessonData.type === "VIDEO";
+
+  // Sent to the browser for the lesson list: reading text replaced by a same-length stand-in.
+  const outlineCourse = withoutReadingText(course);
 
   return (
     <div className="space-y-6">
       {preview ? <PreviewBanner courseId={course.id} /> : null}
-      <div className="flex items-center gap-2 text-sm">
-        <Link href={`/courses/${course.slug}`} className="text-primary">
-          {course.title}
-        </Link>
-        <span className="text-muted-foreground">/</span>
-        <span className="text-muted-foreground">{lessonData.module.title}</span>
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
+          <Link href={`/courses/${course.slug}`} className="text-primary">
+            {course.title}
+          </Link>
+          <span className="text-muted-foreground">/</span>
+          <span className="text-muted-foreground">{lessonData.module.title}</span>
+        </div>
+        <LessonOutlineSheet
+          course={outlineCourse}
+          lessonProgressMap={lessonProgressMap}
+          currentLessonId={lessonId}
+          courseSlug={course.slug}
+        />
       </div>
 
       <div className="md:grid md:grid-cols-[minmax(0,1fr)_320px] md:gap-6">
@@ -83,6 +122,49 @@ export default async function LessonPage({
                 </ButtonLink>
               ) : null}
             </div>
+          ) : lessonData.type === "READING" ? (
+            <article className="space-y-6" aria-labelledby="lesson-title">
+              <div>
+                <h2 id="lesson-title" className="text-2xl font-semibold tracking-tight">
+                  {lessonData.title}
+                </h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Reading · {formatReadingTime(readingTimeSeconds(lessonData.body))}
+                </p>
+              </div>
+              {lessonData.body?.trim() ? (
+                <MarkdownBody source={lessonData.body} className="max-w-prose" />
+              ) : (
+                <p className="text-sm text-muted-foreground">This reading has no text yet.</p>
+              )}
+              <MarkReadButton
+                lessonId={lessonData.id}
+                read={currentProgress?.completed ?? false}
+                preview={preview}
+              />
+            </article>
+          ) : quiz ? (
+            <section className="space-y-6" aria-labelledby="lesson-title">
+              <div>
+                <h2 id="lesson-title" className="text-2xl font-semibold tracking-tight">
+                  {lessonData.title}
+                </h2>
+                <p className="mt-1 text-sm text-muted-foreground">Quiz</p>
+              </div>
+              {lessonData.body?.trim() ? (
+                <MarkdownBody source={lessonData.body} className="max-w-prose" />
+              ) : null}
+              <QuizPlayer
+                lessonId={lessonData.id}
+                questions={quiz.questions}
+                passPercent={lessonData.passPercent}
+                maxAttempts={lessonData.maxAttempts}
+                initialAttemptsUsed={quiz.attemptsUsed}
+                initialBest={quiz.best}
+                initialResult={quiz.lastResult}
+                preview={preview}
+              />
+            </section>
           ) : lessonData.mediaType === "LOCAL" && lessonData.videoUrl ? (
             <LocalVideoPlayer
               videoUrl={lessonData.videoUrl}
@@ -120,7 +202,9 @@ export default async function LessonPage({
           )}
 
           <div>
-            <h2 className="text-xl font-semibold">{lessonData.title}</h2>
+            {isVideo || locked ? (
+              <h2 className="text-xl font-semibold">{lessonData.title}</h2>
+            ) : null}
             {lessonData.resourceUrl ? (
               <ExternalButtonLink
                 href={lessonData.resourceUrl}
@@ -143,8 +227,8 @@ export default async function LessonPage({
 
         <aside>
           <h3 className="mb-3 hidden font-semibold md:block">Lessons</h3>
-          <LessonOutlineSheet
-            course={course}
+          <LessonOutlineSidebar
+            course={outlineCourse}
             lessonProgressMap={lessonProgressMap}
             currentLessonId={lessonId}
             courseSlug={course.slug}

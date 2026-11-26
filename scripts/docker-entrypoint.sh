@@ -13,6 +13,13 @@ fi
 
 : "${AUTH_SECRET:?AUTH_SECRET must be set}"
 
+# Uploads (deploy/compose.yml mounts a volume here). Not fatal: the rest of the app works, but
+# say so, since every upload would fail.
+UPLOADS_DIR="${UPLOADS_DIR:-/app/uploads}"
+if ! mkdir -p "$UPLOADS_DIR" 2>/dev/null || [ ! -w "$UPLOADS_DIR" ]; then
+  echo "WARNING: UPLOADS_DIR ($UPLOADS_DIR) is not writable by uid $(id -u); uploads will fail." >&2
+fi
+
 (cd /app/migrate && node node_modules/prisma/build/index.js migrate deploy)
 
 exec "$@"

@@ -5,6 +5,7 @@ import {
   CalendarRange,
   History,
   LayoutDashboard,
+  Upload,
   Users,
 } from "lucide-react";
 import Link from "next/link";
@@ -18,6 +19,7 @@ const links = [
   { href: "/admin/reports", label: "Reports", icon: BarChart3 },
   { href: "/admin/clubs", label: "Clubs", icon: Building2 },
   { href: "/admin/rounds", label: "Training rounds", icon: CalendarRange },
+  { href: "/admin/uploads", label: "Uploads", icon: Upload },
   { href: "/admin/audit", label: "Audit log", icon: History },
 ];
 

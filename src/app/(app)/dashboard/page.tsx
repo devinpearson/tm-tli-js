@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { CertificateLink } from "@/components/certificates/certificate-link";
 
@@ -12,17 +13,17 @@ import {
   getContinueTarget,
   getEstimatedDurationLabel,
 } from "@/lib/courses";
-import { getDashboardData, mapLessonProgress } from "@/lib/queries";
+import { getLearnerCourses, type LearnerCourses } from "@/lib/queries";
+import { forWhomLabel } from "@/lib/recommendations";
+
+type Item = LearnerCourses["others"][number];
 
 export default async function DashboardPage() {
   const session = await auth();
   if (!session?.user?.id) redirect("/login");
+  const userId = session.user.id;
 
-  const { courses, courseProgressList, lessonProgressList } = await getDashboardData(
-    session.user.id,
-  );
-  const progressByCourse = new Map(courseProgressList.map((item) => [item.courseId, item]));
-  const lessonProgressMap = mapLessonProgress(lessonProgressList);
+  const { officerRole, recommended, others, lessonProgressMap } = await getLearnerCourses(userId);
 
   let continueCard: {
     courseTitle: string;
@@ -32,11 +33,13 @@ export default async function DashboardPage() {
     href: string;
   } | null = null;
 
-  for (const course of courses) {
-    const courseProgress = progressByCourse.get(course.id);
-    if (courseProgress?.status === "COMPLETED") continue;
+  // A course the learner has started comes first, then recommended courses, then the rest.
+  const ordered = [...recommended, ...others];
+  const started = ordered.filter((item) => item.state.status === "IN_PROGRESS");
+  for (const { course, progress, state } of [...started, ...ordered]) {
+    if (state.completed) continue;
 
-    const lesson = getContinueTarget(course, courseProgress ?? null, lessonProgressMap);
+    const lesson = getContinueTarget(course, progress, lessonProgressMap);
     if (!lesson) continue;
 
     const moduleTitle =
@@ -52,6 +55,8 @@ export default async function DashboardPage() {
     };
     break;
   }
+
+  const noCourses = recommended.length === 0 && others.length === 0;
 
   return (
     <div className="space-y-6">
@@ -90,59 +95,84 @@ export default async function DashboardPage() {
         </Card>
       ) : null}
 
-      <div className="space-y-3">
-        <h3 className="text-lg font-semibold">Your courses</h3>
-        {courses.length === 0 ? (
+      {!officerRole && !noCourses ? (
+        <p className="rounded-lg border bg-muted/30 px-4 py-3 text-sm text-muted-foreground">
+          Your officer role isn't set, so we can't recommend courses for it.{" "}
+          <Link href="/profile" className="font-medium text-primary underline underline-offset-4">
+            Add your role on your profile
+          </Link>
+          .
+        </p>
+      ) : null}
+
+      {recommended.length > 0 ? (
+        <section className="space-y-3" aria-labelledby="recommended-heading">
+          <div>
+            <h3 id="recommended-heading" className="text-lg font-semibold">
+              Recommended for your role
+            </h3>
+            <p className="text-sm text-muted-foreground">Courses for {officerRole}.</p>
+          </div>
+          {recommended.map((item) => (
+            <CourseCard key={item.course.id} item={item} userId={userId} />
+          ))}
+        </section>
+      ) : null}
+
+      <section className="space-y-3" aria-labelledby="courses-heading">
+        <h3 id="courses-heading" className="text-lg font-semibold">
+          {recommended.length > 0 ? "Other courses" : "Your courses"}
+        </h3>
+        {noCourses ? (
           <Card>
             <CardContent className="py-8 text-sm text-muted-foreground">
               No published courses yet. Check back soon.
             </CardContent>
           </Card>
+        ) : others.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            Every course is recommended for your role.
+          </p>
         ) : (
-          courses.map((course) => {
-            const courseProgress = progressByCourse.get(course.id);
-            const percent = computeCoursePercent(course, lessonProgressMap);
-            const status = courseProgress?.status ?? "NOT_STARTED";
-
-            return (
-              <Card key={course.id}>
-                <CardHeader className="gap-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <CardTitle className="text-lg">{course.title}</CardTitle>
-                      <CardDescription>
-                        {getEstimatedDurationLabel(course)} estimated
-                      </CardDescription>
-                    </div>
-                    <Badge variant={status === "COMPLETED" ? "default" : "secondary"}>
-                      {formatStatus(status)}
-                    </Badge>
-                  </div>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="space-y-2">
-                    <div className="flex justify-between text-sm">
-                      <span className="text-muted-foreground">Progress</span>
-                      <span>{percent}%</span>
-                    </div>
-                    <Progress value={percent} />
-                  </div>
-                  <ButtonLink href={`/courses/${course.slug}`} variant="outline" className="w-full">
-                    Open course
-                  </ButtonLink>
-                  {status === "COMPLETED" ? (
-                    <CertificateLink
-                      courseId={course.id}
-                      userId={session.user.id}
-                      className="w-full"
-                    />
-                  ) : null}
-                </CardContent>
-              </Card>
-            );
-          })
+          others.map((item) => <CourseCard key={item.course.id} item={item} userId={userId} />)
         )}
-      </div>
+      </section>
     </div>
+  );
+}
+
+function CourseCard({ item, userId }: { item: Item; userId: string }) {
+  const { course, state } = item;
+  return (
+    <Card>
+      <CardHeader className="gap-3">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <CardTitle className="text-lg">{course.title}</CardTitle>
+            <CardDescription>
+              {getEstimatedDurationLabel(course)} estimated · {forWhomLabel(course.targetRoles)}
+            </CardDescription>
+          </div>
+          <Badge variant={state.completed ? "default" : "secondary"}>
+            {formatStatus(state.status)}
+          </Badge>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="space-y-2">
+          <div className="flex justify-between text-sm">
+            <span className="text-muted-foreground">Progress</span>
+            <span>{state.percent}%</span>
+          </div>
+          <Progress value={state.percent} />
+        </div>
+        <ButtonLink href={`/courses/${course.slug}`} variant="outline" className="w-full">
+          Open course
+        </ButtonLink>
+        {state.completed ? (
+          <CertificateLink courseId={course.id} userId={userId} className="w-full" />
+        ) : null}
+      </CardContent>
+    </Card>
   );
 }

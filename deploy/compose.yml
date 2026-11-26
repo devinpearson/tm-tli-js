@@ -54,6 +54,10 @@ services:
       - /tmp
       # Next.js writes its fetch and image caches here.
       - /app/.next/cache:uid=1000,gid=1000
+    # Files admins upload from the course editor (videos, downloads), served at /uploads/<name>.
+    # The only writable place that survives a restart; back it up with the database (README).
+    volumes:
+      - uploads:/app/uploads
     # Loopback only: nginx on the host proxies the public site; nothing else should reach the app.
     ports:
       - "127.0.0.1:${APP_PORT:-8095}:3000"
@@ -77,3 +81,4 @@ services:
 
 volumes:
   pgdata:
+  uploads:

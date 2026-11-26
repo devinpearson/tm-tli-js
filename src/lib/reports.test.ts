@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Lesson, LessonProgress } from "@prisma/client";
+import type { Lesson, LessonProgress, LessonType } from "@prisma/client";
 
 import { type CourseWithContent, computeCoursePercent, getLessonPercent } from "./courses";
 import {
@@ -18,11 +18,20 @@ import {
 
 const now = new Date("2026-11-26T00:00:00Z");
 
-function lesson(id: string, durationSeconds: number, required: boolean): Lesson {
+function lesson(
+  id: string,
+  durationSeconds: number,
+  required: boolean,
+  type: LessonType = "VIDEO",
+): Lesson {
   return {
     id,
     moduleId: "m1",
     title: `Lesson ${id}`,
+    type,
+    body: null,
+    passPercent: 80,
+    maxAttempts: null,
     mediaType: "LOCAL",
     vimeoId: null,
     youtubeId: null,
@@ -37,7 +46,7 @@ function lesson(id: string, durationSeconds: number, required: boolean): Lesson 
   };
 }
 
-function progress(lessonId: string, playedSeconds: number): LessonProgress {
+function progress(lessonId: string, playedSeconds: number, completed = false): LessonProgress {
   return {
     id: `p-${lessonId}`,
     userId: "u1",
@@ -45,7 +54,7 @@ function progress(lessonId: string, playedSeconds: number): LessonProgress {
     playedSeconds,
     maxPositionSeconds: playedSeconds,
     percentComplete: 0,
-    completed: false,
+    completed,
     updatedAt: now,
   };
 }
@@ -63,6 +72,7 @@ function course(lessons: Lesson[]): CourseWithContent {
     requireAttestation: true,
     enforceSequence: false,
     officerTraining: false,
+    targetRoles: [],
     createdAt: now,
     updatedAt: now,
     modules: [
@@ -99,11 +109,13 @@ function random(seed: number) {
  */
 function percentLikeSql(c: CourseWithContent, progressMap: Map<string, LessonProgress>) {
   const required = c.modules.flatMap((m) => m.lessons).filter((l) => l.required);
-  const sum = required.reduce(
-    (total, l) =>
-      total + sqlLessonPercent(progressMap.get(l.id)?.playedSeconds ?? 0, l.durationSeconds),
-    0,
-  );
+  const sum = required.reduce((total, l) => {
+    const row = progressMap.get(l.id);
+    return (
+      total +
+      sqlLessonPercent(l.type, row?.playedSeconds ?? 0, l.durationSeconds, row?.completed ?? false)
+    );
+  }, 0);
   return coursePercentFromTotals(sum, required.length);
 }
 
@@ -112,9 +124,9 @@ describe("report percent matches computeCoursePercent", () => {
     for (let duration = 0; duration <= 400; duration++) {
       for (let played = 0; played <= duration + 60; played++) {
         const expected = getLessonPercent(lesson("l", duration, true), progress("l", played));
-        if (sqlLessonPercent(played, duration) !== expected) {
+        if (sqlLessonPercent("VIDEO", played, duration) !== expected) {
           throw new Error(
-            `played ${played} of ${duration}: ${sqlLessonPercent(played, duration)} != ${expected}`,
+            `played ${played} of ${duration}: ${sqlLessonPercent("VIDEO", played, duration)} != ${expected}`,
           );
         }
       }
@@ -123,13 +135,13 @@ describe("report percent matches computeCoursePercent", () => {
 
   test("halves round up like Math.round, including values double maths puts just below .5", () => {
     // 57/200*100 is 28.499999999999996 in doubles, so both give 28, not 29.
-    expect(sqlLessonPercent(57, 200)).toBe(
+    expect(sqlLessonPercent("VIDEO", 57, 200)).toBe(
       getLessonPercent(lesson("l", 200, true), progress("l", 57)),
     );
-    expect(sqlLessonPercent(1, 8)).toBe(13); // 12.5 rounds up, where round-half-even gives 12
-    expect(sqlLessonPercent(5, 8)).toBe(63); // 62.5
-    expect(sqlLessonPercent(900, 100)).toBe(100);
-    expect(sqlLessonPercent(10, 0)).toBe(0);
+    expect(sqlLessonPercent("VIDEO", 1, 8)).toBe(13); // 12.5 rounds up, where round-half-even gives 12
+    expect(sqlLessonPercent("VIDEO", 5, 8)).toBe(63); // 62.5
+    expect(sqlLessonPercent("VIDEO", 900, 100)).toBe(100);
+    expect(sqlLessonPercent("VIDEO", 10, 0)).toBe(0);
   });
 
   test("random long lessons agree too", () => {
@@ -138,22 +150,53 @@ describe("report percent matches computeCoursePercent", () => {
       const duration = Math.floor(next() * 20_000);
       const played = Math.floor(next() * duration * 1.2);
       const expected = getLessonPercent(lesson("l", duration, true), progress("l", played));
-      expect(sqlLessonPercent(played, duration)).toBe(expected);
+      expect(sqlLessonPercent("VIDEO", played, duration)).toBe(expected);
     }
   });
 
-  test("random courses: required and optional lessons, zero durations, missing progress", () => {
+  test("reading and quiz lessons: 100 when completed, else 0, whatever was played", () => {
+    for (const type of ["READING", "QUIZ"] as const) {
+      for (const [played, duration, completed] of [
+        [0, 0, false],
+        [0, 0, true],
+        [50, 100, false],
+        [100, 100, false],
+        [0, 300, true],
+      ] as const) {
+        const expected = getLessonPercent(
+          lesson("l", duration, true, type),
+          progress("l", played, completed),
+        );
+        expect(sqlLessonPercent(type, played, duration, completed)).toBe(expected);
+        expect(expected).toBe(completed ? 100 : 0);
+      }
+    }
+  });
+
+  test("a completed video still counts by watch time, as getLessonPercent does", () => {
+    expect(sqlLessonPercent("VIDEO", 10, 100, true)).toBe(
+      getLessonPercent(lesson("l", 100, true), progress("l", 10, true)),
+    );
+  });
+
+  test("random courses: lesson types, required and optional, zero durations, missing progress", () => {
     const next = random(7);
+    const types: LessonType[] = ["VIDEO", "VIDEO", "READING", "QUIZ"];
     for (let i = 0; i < 5_000; i++) {
       const count = Math.floor(next() * 12);
       const lessons = Array.from({ length: count }, (_, index) =>
-        lesson(`l${index}`, next() < 0.15 ? 0 : 1 + Math.floor(next() * 3_600), next() < 0.8),
+        lesson(
+          `l${index}`,
+          next() < 0.15 ? 0 : 1 + Math.floor(next() * 3_600),
+          next() < 0.8,
+          types[Math.floor(next() * types.length)],
+        ),
       );
       const progressMap = new Map<string, LessonProgress>();
       for (const l of lessons) {
         if (next() < 0.7) {
           const played = Math.floor(next() * (l.durationSeconds || 300) * 1.3);
-          progressMap.set(l.id, progress(l.id, played));
+          progressMap.set(l.id, progress(l.id, played, next() < 0.5));
         }
       }
       const c = course(lessons);
