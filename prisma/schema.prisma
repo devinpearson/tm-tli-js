@@ -19,6 +19,7 @@ enum CourseProgressStatus {
 
 enum LessonMediaType {
   VIMEO
+  YOUTUBE
   LOCAL
 }
 
@@ -30,7 +31,12 @@ model User {
   image         String?
   memberNumber  String    @unique
   clubNumber    String?
+  /// Club name, division and area as the Toastmasters reports API gave them when the club was
+  /// chosen (src/lib/clubs.ts). clubNumber is canonical: no leading zeros.
+  clubName      String?
   district      String?
+  division      String?
+  area          String?
   officerRole   String?
   termLabel     String?
   role          Role      @default(LEARNER)
@@ -41,6 +47,7 @@ model User {
   sessions        Session[]
   courseProgress  CourseProgress[]
   lessonProgress  LessonProgress[]
+  completions     CourseCompletion[]
 }
 
 model Account {
@@ -89,11 +96,14 @@ model Course {
   minTotalPlayedSeconds Int?
   requireAttestation    Boolean  @default(true)
   enforceSequence       Boolean  @default(false)
+  /// Completions count towards club officer training rounds (TrainingRound).
+  officerTraining       Boolean  @default(false)
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 
   modules        Module[]
   courseProgress CourseProgress[]
+  completions    CourseCompletion[]
 }
 
 model Module {
@@ -119,6 +129,7 @@ model Lesson {
   title           String
   mediaType       LessonMediaType @default(VIMEO)
   vimeoId         String?
+  youtubeId       String?
   videoUrl        String?
   durationSeconds Int             @default(0)
   sortOrder       Int             @default(0)
@@ -177,4 +188,72 @@ model Attestation {
   statementVersion String   @default("v1")
 
   courseProgress CourseProgress @relation(fields: [courseProgressId], references: [id], onDelete: Cascade)
+}
+
+/// Registration details waiting for the person to use the emailed link. The User is only created
+/// once they do (see createUser in src/lib/auth.ts), so an email address someone doesn't control
+/// can't be registered, and member numbers can't be claimed by typing them in.
+model PendingRegistration {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  memberNumber String
+  name         String
+  clubNumber   String?
+  clubName     String?
+  district     String?
+  division     String?
+  area         String?
+  officerRole  String?
+  termLabel    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([updatedAt])
+}
+
+/// One record per time a learner completes a course, written when CourseProgress is marked
+/// complete (src/lib/completions.ts). It keeps who the learner was at that moment, so reports and
+/// certificates don't change when a profile or course changes later, and it survives a learner
+/// retaking the course for a new training round.
+model CourseCompletion {
+  id              String   @id @default(cuid())
+  userId          String
+  /// Null once the course is deleted; courseTitle keeps the record readable.
+  courseId        String?
+  courseTitle     String
+  completedAt     DateTime
+  /// Printed on the certificate and checked at /verify/<code>.
+  certificateCode String   @unique
+
+  name         String
+  memberNumber String
+  clubNumber   String?
+  clubName     String?
+  district     String?
+  division     String?
+  area         String?
+  officerRole  String?
+
+  createdAt DateTime @default(now())
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course Course? @relation(fields: [courseId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([courseId, completedAt])
+  @@index([completedAt])
+}
+
+/// A club officer training period (Distinguished Club Program goal 9). Admins set the dates.
+/// A completion of an officerTraining course counts for the round its completedAt falls in.
+model TrainingRound {
+  id        String   @id @default(cuid())
+  name      String
+  /// First and last day, inclusive, as calendar dates.
+  startsOn  DateTime @db.Date
+  endsOn    DateTime @db.Date
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([startsOn])
 }

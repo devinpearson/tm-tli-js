@@ -1,10 +1,16 @@
 import type { LessonProgress } from "@prisma/client";
-import { CheckCircle2, Circle, Download, HardDrive, PlayCircle } from "lucide-react";
+import { CheckCircle2, Circle, Download, HardDrive, Lock, PlayCircle } from "lucide-react";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { ExternalButtonLink } from "@/components/ui/button-link";
 import type { CourseWithContent } from "@/lib/courses";
-import { flattenLessons, formatDuration, getLessonPercent, isLessonComplete } from "@/lib/courses";
+import {
+  flattenLessons,
+  formatDuration,
+  getLessonPercent,
+  getLockedLessonIds,
+  isLessonComplete,
+} from "@/lib/courses";
 import { cn } from "@/lib/utils";
 
 export function CourseOutline({
@@ -18,6 +24,8 @@ export function CourseOutline({
   currentLessonId?: string;
   courseSlug: string;
 }) {
+  const lockedIds = getLockedLessonIds(course, lessonProgressMap);
+
   return (
     <div className="space-y-4">
       {course.modules.map((module) => (
@@ -50,6 +58,32 @@ export function CourseOutline({
               const percent = getLessonPercent(lesson, progress);
               const isCurrent = lesson.id === currentLessonId;
               const notStarted = percent === 0 && !complete;
+
+              if (lockedIds.has(lesson.id)) {
+                return (
+                  <div
+                    key={lesson.id}
+                    aria-disabled="true"
+                    className="flex min-h-11 items-center gap-3 rounded-lg border border-dashed px-3 py-3 opacity-70"
+                  >
+                    <Lock className="size-5 shrink-0 text-muted-foreground" />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium text-muted-foreground">
+                        {lesson.title}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {formatDuration(lesson.durationSeconds)} · Locked: finish the lessons above
+                        first
+                      </p>
+                    </div>
+                    {!lesson.required ? (
+                      <Badge variant="secondary" className="shrink-0">
+                        Optional
+                      </Badge>
+                    ) : null}
+                  </div>
+                );
+              }
 
               return (
                 <Link

@@ -1,8 +1,8 @@
-import { CourseProgressStatus } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { auth } from "@/lib/auth";
+import { completeCourse } from "@/lib/completions";
 import { ATTESTATION_VERSION } from "@/lib/constants";
 import { evaluateCourseCompletion, flattenLessons } from "@/lib/courses";
 import { prisma } from "@/lib/prisma";
@@ -93,13 +93,7 @@ export async function POST(request: Request) {
 
     const evaluation = evaluateCourseCompletion(course, progressMap, courseProgress);
     if (evaluation.ready) {
-      await prisma.courseProgress.update({
-        where: { id: courseProgress.id },
-        data: {
-          status: CourseProgressStatus.COMPLETED,
-          completedAt: new Date(),
-        },
-      });
+      await completeCourse(courseProgress.id, userId, course.id);
     }
 
     return NextResponse.json({ success: true });

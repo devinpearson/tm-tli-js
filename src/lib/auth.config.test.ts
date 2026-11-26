@@ -20,11 +20,23 @@ function redirectPath(result: unknown): string | null {
   return location.pathname + location.search;
 }
 
+async function jsonError(result: unknown) {
+  if (!(result instanceof Response)) return null;
+  return {
+    status: result.status,
+    location: result.headers.get("location"),
+    body: await result.json(),
+  };
+}
+
 describe("authorized", () => {
   test("health, auth and registration APIs are open to everyone", () => {
     expect(authorize("/api/health")).toBe(true);
     expect(authorize("/api/auth/session")).toBe(true);
     expect(authorize("/api/register")).toBe(true);
+    expect(authorize("/api/clubs?q=speakers")).toBe(true);
+    expect(authorize("/verify/TLI-7K3M-Q9TB")).toBe(true);
+    expect(authorize("/verify")).toBe(true);
   });
 
   test("the root redirects to the dashboard or to login", () => {
@@ -34,7 +46,30 @@ describe("authorized", () => {
 
   test("signed-out visitors are sent to login with a callback", () => {
     expect(redirectPath(authorize("/courses"))).toBe("/login?callbackUrl=%2Fcourses");
-    expect(redirectPath(authorize("/api/progress"))).toBe("/login?callbackUrl=%2Fapi%2Fprogress");
+  });
+
+  test("signed-out API requests get a 401 in JSON, not a redirect", async () => {
+    for (const path of ["/api/progress", "/api/profile", "/api/attestation", "/api/admin/users"]) {
+      expect(await jsonError(authorize(path))).toEqual({
+        status: 401,
+        location: null,
+        body: { error: "Unauthorized" },
+      });
+    }
+  });
+
+  test("signed-in learners can call the API but not the admin API", async () => {
+    expect(authorize("/api/progress", "LEARNER")).toBe(true);
+    expect(await jsonError(authorize("/api/admin/users", "LEARNER"))).toEqual({
+      status: 403,
+      location: null,
+      body: { error: "Forbidden" },
+    });
+  });
+
+  test("admins can call the admin API", () => {
+    expect(authorize("/api/admin/users", "ADMIN")).toBe(true);
+    expect(authorize("/api/progress", "ADMIN")).toBe(true);
   });
 
   test("signed-in learners skip the login page and can't open admin", () => {

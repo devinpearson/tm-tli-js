@@ -12,13 +12,20 @@ export const authConfig = {
       const { pathname } = request.nextUrl;
       const isLoggedIn = !!auth?.user;
       const isAuthRoute = pathname.startsWith("/login") || pathname.startsWith("/register");
-      const isPublicRoute = pathname === "/" || isAuthRoute;
+      // Anyone may check a certificate code (src/app/verify).
+      const isVerifyRoute = pathname === "/verify" || pathname.startsWith("/verify/");
+      const isPublicRoute = pathname === "/" || isAuthRoute || isVerifyRoute;
       const isAdminRoute = pathname.startsWith("/admin");
+      const isApiRoute = pathname.startsWith("/api/");
+      const isAdminApiRoute = pathname.startsWith("/api/admin");
+      const isAdmin = auth?.user?.role === "ADMIN";
       const isApiAuthRoute = pathname.startsWith("/api/auth");
       const isRegisterApi = pathname.startsWith("/api/register");
       const isHealthApi = pathname === "/api/health";
+      // Club search is used on the register page, before there is a session.
+      const isClubsApi = pathname === "/api/clubs" || pathname.startsWith("/api/clubs/");
 
-      if (isApiAuthRoute || isRegisterApi || isHealthApi) {
+      if (isApiAuthRoute || isRegisterApi || isHealthApi || isClubsApi) {
         return true;
       }
 
@@ -30,13 +37,27 @@ export const authConfig = {
         return Response.redirect(new URL("/dashboard", request.nextUrl));
       }
 
+      // API callers are fetch() calls, not page loads: answer in JSON so they can tell the session
+      // has gone, instead of following a redirect to the login page's HTML.
+      if (isApiRoute) {
+        if (!isLoggedIn) {
+          return Response.json({ error: "Unauthorized" }, { status: 401 });
+        }
+        if (isAdminApiRoute && !isAdmin) {
+          return Response.json({ error: "Forbidden" }, { status: 403 });
+        }
+        return true;
+      }
+
       if (!isLoggedIn && !isPublicRoute) {
         const loginUrl = new URL("/login", request.nextUrl);
         loginUrl.searchParams.set("callbackUrl", pathname);
         return Response.redirect(loginUrl);
       }
 
-      if (isAdminRoute && auth?.user?.role !== "ADMIN") {
+      // First gate only, from the JWT. Admin pages and APIs re-check the role in the database
+      // (requireAdmin in src/lib/admin.ts), because the token can be out of date.
+      if (isAdminRoute && !isAdmin) {
         return Response.redirect(new URL("/dashboard", request.nextUrl));
       }
 

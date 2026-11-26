@@ -3,6 +3,7 @@
 import { signOut } from "next-auth/react";
 import { useEffect, useState } from "react";
 
+import { ClubPicker, type PickedClub } from "@/components/clubs/club-picker";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -21,11 +22,26 @@ type Profile = {
   name: string;
   email: string;
   clubNumber: string;
+  clubName: string;
   district: string;
+  division: string;
+  area: string;
   officerRole: string;
   termLabel: string;
   role: string;
 };
+
+/** The stored club as the picker shows it, or null when there's none. */
+function storedClub(profile: Profile): PickedClub | null {
+  if (!profile.clubNumber) return null;
+  return {
+    clubNumber: profile.clubNumber,
+    clubName: profile.clubName || null,
+    district: profile.district || null,
+    division: profile.division || null,
+    area: profile.area || null,
+  };
+}
 
 export function ProfileForm() {
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -33,12 +49,17 @@ export function ProfileForm() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [club, setClub] = useState<PickedClub | null>(null);
+  const [clubUnpicked, setClubUnpicked] = useState(false);
 
   useEffect(() => {
     fetch("/api/profile")
       .then((response) => response.json())
       .then((data) => {
-        setProfile(data);
+        if (data && typeof data.memberNumber === "string") {
+          setProfile(data);
+          setClub(storedClub(data));
+        }
         setLoading(false);
       })
       .catch(() => setLoading(false));
@@ -47,6 +68,11 @@ export function ProfileForm() {
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     if (!profile) return;
+    if (clubUnpicked) {
+      setMessage(null);
+      setError("Choose your club from the list, or clear the club search to save without one.");
+      return;
+    }
     setSaving(true);
     setMessage(null);
     setError(null);
@@ -54,7 +80,15 @@ export function ProfileForm() {
     const response = await fetch("/api/profile", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(profile),
+      body: JSON.stringify({
+        name: profile.name,
+        officerRole: profile.officerRole,
+        termLabel: profile.termLabel,
+        // The server looks the club up and fills in its name, district, division and area.
+        clubNumber: club?.clubNumber ?? "",
+        // With no club, a district saved without one is kept; clearing a club clears its district.
+        district: club ? (club.district ?? "") : profile.clubNumber ? "" : profile.district,
+      }),
     });
     const data = await response.json();
     setSaving(false);
@@ -65,6 +99,7 @@ export function ProfileForm() {
     }
 
     setProfile(data);
+    setClub(storedClub(data));
     setMessage("Profile updated.");
   }
 
@@ -106,22 +141,16 @@ export function ProfileForm() {
               <Label htmlFor="email">Email</Label>
               <Input id="email" value={profile.email} disabled />
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="clubNumber">Club number</Label>
-              <Input
-                id="clubNumber"
-                value={profile.clubNumber}
-                onChange={(event) => setProfile({ ...profile, clubNumber: event.target.value })}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="district">District</Label>
-              <Input
-                id="district"
-                value={profile.district}
-                onChange={(event) => setProfile({ ...profile, district: event.target.value })}
-              />
-            </div>
+            <ClubPicker
+              id="club"
+              label="Club"
+              value={club}
+              onChange={setClub}
+              onUnpickedTextChange={setClubUnpicked}
+            />
+            {!club && !profile.clubNumber && profile.district ? (
+              <p className="text-sm text-muted-foreground">No club · District {profile.district}</p>
+            ) : null}
             <div className="space-y-2">
               <Label>Officer role</Label>
               <Select

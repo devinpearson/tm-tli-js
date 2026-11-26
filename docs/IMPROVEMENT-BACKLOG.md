@@ -1,0 +1,288 @@
+# TLI improvement backlog
+
+Written 26 November 2026 from a read-through of the whole app, compared against what established
+LMSs (Moodle, Canvas, TalentLMS, LearnDash, Thinkific) offer and against what a Toastmasters
+district actually needs from officer training.
+
+Each task is sized for one sub-agent: it names the problem, the files to start from, and what
+"done" looks like. Every task also has to meet the definition of done in [AGENTS.md](../AGENTS.md)
+(`bun run ci` passes, new logic has tests, schema changes ship a migration).
+
+**Running tasks in parallel:** tasks in the same wave don't touch the same files unless the
+"Conflicts" line says so. Tasks that change `prisma/schema.prisma` each add a migration; run
+those one at a time, or rebase and regenerate the migration before merging.
+
+Sizes: **S** under half a day, **M** about a day, **L** several days.
+
+## Wave 1: trust in the completion record
+
+The app exists to say "this officer completed the training". These are the gaps in that claim.
+
+**Status, 26 November 2026: done and verified in the browser and against the Docker image, except
+the items listed here.**
+
+- 1.1: one known gap. Two requests for _different_ lessons sent at the same instant can each be
+  credited the same stretch of time; closing it needs a per-learner lock in
+  `src/app/api/progress/route.ts`. A learner can also still let time pass without the video
+  playing: the server can only check the clock, not the screen.
+- 1.3: an admin can still demote themself while another admin remains (the last admin and
+  `ADMIN_EMAILS` admins are protected). A demoted admin may see the Admin link until they next
+  sign in; it now sends them to the dashboard.
+- 1.5: the account is now created only when the emailed link is used, and neither registration
+  nor sign-in reveals what's registered (`PendingRegistration`, `src/lib/registration.ts`). Still
+  open: the CSP is static with `'unsafe-inline'` (a nonce-based one would go through
+  `src/proxy.ts`), and the rate limits are in memory and reset on each deploy.
+- 1.6: links are checked when saved. Links stored before this change aren't re-checked or cleaned.
+
+### 1.1 Stop the progress API from being credited without watching (M) — done
+
+- **Problem:** `src/app/api/progress/route.ts` trusts the browser. One POST with
+  `currentPosition` equal to the lesson's duration sets `playedSeconds` to the full duration, so a
+  lesson can be completed without playing it. Separately, `playedDelta` (up to 30 seconds a call)
+  isn't checked against real time, so repeated calls add up faster than the clock. (Found by
+  reading the code, not by exploiting it.)
+- **Do:** credit at most the wall-clock time since the lesson's last progress update (plus a small
+  allowance), remove the "position at the end means fully played" shortcut, and refuse progress on
+  unpublished courses. Keep the rule in `src/lib/courses.ts` or a new pure module so it's testable.
+- **Done when:** unit tests show a single end-position POST and a burst of rapid POSTs can't
+  complete a lesson, and normal playback (including pause and resume) still reaches 100%.
+
+### 1.2 Decide and enforce a playback-speed policy (S) — done: normal speed only
+
+- **Problem:** watch time is wall-clock time. At 2x speed a learner reaches the end with half the
+  credit, and nothing explains why the lesson isn't complete.
+- **Do:** either cap the players at 1x (video.js `playbackRates`, Vimeo `speed: false`, YouTube
+  `onPlaybackRateChange` reset), or count video time instead of wall time. Tell the learner which.
+- **Conflicts:** 1.1 (same progress rule). Do after it.
+
+### 1.3 Role changes must take effect immediately (S) — done
+
+- **Problem:** the `jwt` callback in `src/lib/auth.ts` only re-reads the user's role at sign-in.
+  A demoted admin keeps admin access until their token expires. An admin can also demote
+  themself or the last admin (`src/app/api/admin/users/route.ts`), and anyone in `ADMIN_EMAILS`
+  is silently re-promoted at next sign-in.
+- **Do:** re-check the role from the database for admin routes and admin APIs (one shared
+  `requireAdmin` helper instead of the six copies), block removing the last admin, and show in
+  the users panel which admins come from `ADMIN_EMAILS`.
+- **Done when:** a demoted admin's next admin request is refused, with a test.
+
+### 1.4 API requests should get JSON errors, not a login redirect (S) — done
+
+- **Problem:** `src/lib/auth.config.ts` redirects every signed-out request to `/login`,
+  including `/api/*`. The players' `fetch("/api/progress")` then follows the redirect, gets HTML
+  and fails silently, so a learner whose session expired mid-video loses progress without a word.
+- **Do:** return 401 JSON for `/api/*`; in `use-video-progress.ts` show "You've been signed out"
+  with a sign-in link when a save returns 401.
+- **Conflicts:** `auth.config.ts` and its test.
+
+### 1.5 Rate limiting, security headers and registration hardening (M) — done
+
+- **Problem:** no rate limits on `/api/register` or magic-link requests (email flooding, account
+  squatting on someone else's member number), no CSP or other security headers (robertrules has
+  them), and registration tells callers whether an email is already registered.
+- **Do:** per-IP and per-email limits, security headers in `next.config.ts` (the CSP must allow
+  Vimeo and YouTube frames), and only create the account once the emailed link is used.
+- **Done when:** `scripts/docker-smoke-test.sh` checks the headers and the limits have tests.
+
+### 1.6 Validate admin-entered URLs (S) — done
+
+- **Problem:** module and lesson `resourceUrl` and `videoUrl` accept any string and are rendered
+  as links, including `javascript:` URLs.
+- **Do:** allow only `/…` paths and `https://` URLs in the Zod schemas of the admin APIs.
+
+## Wave 2: what a district needs out of it
+
+**Status, 26 November 2026: 2.1, 2.2, 2.3 and 2.5 are done and were checked together in the
+browser (choose a club, complete an officer-training course, see it on the Clubs report, view and
+download the certificate, verify it signed out, retake it for a new round). 2.4 and 2.6 are next.**
+Foundation shared by all of them: `CourseCompletion` (one row per completion, with a snapshot of
+the learner's club and role) written by `completeCourse` in `src/lib/completions.ts`, and
+`TrainingRound`. Notes:
+
+- 2.1: rounds are compared in `TLI_TIME_ZONE` (default UTC; set it to the district's). A person
+  counts once per club per round, under their latest role in that round.
+- 2.2: clubs chosen during an API outage are saved with just the number until the person next
+  saves their profile; nothing re-checks them on its own.
+- 2.3: the PDF uses standard fonts, so accents in names are simplified in the PDF (the web page
+  shows them exactly). Make sure `AUTH_URL` is the public URL, because verify links use it.
+
+### 2.1 Training rounds and the club-officer report (L) — done
+
+- **Problem:** Toastmasters counts officers trained per club in two training periods a year for
+  Distinguished Club Program goal 9 (confirm the exact dates with the district before building). The app has one free-text
+  `termLabel` and progress that never resets, so it can't answer "which clubs have four or more
+  officers trained this round?", which is the question a district is asking.
+- **Do:** model training rounds (name, start, end), tie completions to a round, and add a report
+  by club: officers trained out of seven, by role, with CSV export. Ask the `area-director` and
+  `division-director` agents what they need on that page before designing it.
+- **Schema change.**
+
+### 2.2 Validate clubs against the Toastmasters data (M) — done
+
+- **Problem:** club number and district are free text at registration, so reports group typos as
+  separate clubs.
+- **Do:** look clubs up through the tm-reports API (sibling repo `tm-scrapper`,
+  https://tm-api.devinpearson.me): search by name or number at registration and on the profile,
+  store the canonical club number (no leading zeros) and fill in district, division and area.
+- **Done when:** registration can't save a club that doesn't exist, with the API mocked in tests.
+
+### 2.3 Completion certificates (M) — done
+
+- **Problem:** finishing a course produces a date on a page and nothing a learner can show or a
+  district can check.
+- **Do:** a certificate page and PDF (name, course, date, round) with a verification code and a
+  public `/verify/<code>` page. Every mainstream LMS has this.
+- **Schema change** (certificate code on `CourseProgress`).
+
+### 2.4 Reports that scale and say more (M)
+
+- **Problem:** `getReportData` in `src/lib/queries.ts` loads every user with all their lesson
+  progress; without a course filter it reports an arbitrary first course; CSV cells aren't
+  protected against formula injection; resetting a learner's progress leaves no trace.
+- **Do:** paginate and aggregate in SQL, one row per user per course, escape CSV cells that start
+  with `= + - @`, and record who reset what in an audit table.
+- **Conflicts:** 2.1 (reports page). Do after it.
+
+### 2.5 Admin overview with real numbers (M) — done
+
+- **Do:** on `/admin`, show enrolled, in progress and completed per course, completions over
+  time, and drop-off per lesson (where learners stop). Use the `dataviz` skill for the charts.
+
+### 2.6 Reminder and completion emails (M)
+
+- **Problem:** the only email is the sign-in link, sent as plain unbranded HTML that says the link
+  "expires soon" (it's 24 hours).
+- **Do:** a shared branded template; a completion email with the certificate link; a reminder to
+  learners who started but haven't finished, sent by a script the server can run on a schedule,
+  with an unsubscribe setting on the profile.
+- **Depends on:** 2.3 for the certificate link.
+
+## Wave 3: building courses
+
+### 3.1 Uploads instead of files baked into the image (L)
+
+- **Problem:** local videos and downloads must be placed in `public/`, which is part of the
+  Docker image and read-only in production. An admin can't add an MP4 or a PDF without a deploy.
+- **Do:** upload from the editor to object storage (Cloudflare R2 or S3-compatible), store the
+  URL, and serve video with range requests. Update `deploy/compose.yml`, `deploy/README.md` and
+  the editor hints that currently tell admins to copy files into `public/`.
+
+### 3.2 Fill in lesson duration automatically (S)
+
+- **Problem:** duration is typed by hand in seconds and a lesson with 0 can never be completed.
+- **Do:** read it from the video when the admin enters the link: Vimeo oEmbed, the YouTube player
+  API's `getDuration()`, and MP4 metadata. Keep the field editable, in minutes and seconds.
+- **Conflicts:** `course-editor.tsx`.
+
+### 3.3 Finish the editor (M)
+
+- **Problem:** modules can't be deleted or reordered and courses can't be deleted from the UI
+  (the APIs exist); lessons have `resourceUrl` and `resourceLabel` columns with no fields to set
+  them; deleting a lesson has no confirmation; course settings need a Save button while modules
+  and lessons save on blur, with no "saved" signal.
+- **Do:** add the missing controls with confirmations, drag-and-drop ordering, one consistent
+  save model with a visible saved state, and an admin preview of unpublished courses. Split the
+  870-line `course-editor.tsx` into settings, module and lesson components first.
+- **Conflicts:** 3.2 and 3.4. Do this one first.
+
+### 3.4 Lessons that aren't videos, and quizzes (L)
+
+- **Problem:** a lesson is exactly one video. Good officer training mixes short readings,
+  downloads and a knowledge check; every LMS above has quizzes.
+- **Do:** lesson types "reading" (Markdown) and "quiz" (multiple choice, pass mark, retries),
+  with completion rules for each in `src/lib/courses.ts`. Ask the `club-exco-member` agent which
+  checks are worth having per officer role.
+- **Schema change.**
+
+### 3.5 Courses for specific roles (M)
+
+- **Problem:** every learner sees every course. A Treasurer and an Area Director need different
+  training.
+- **Do:** let a course target officer roles (from `OFFICER_ROLES` in `src/lib/constants.ts`),
+  show "recommended for you" first on the dashboard, and report against the targeted audience.
+- **Schema change.**
+
+### 3.6 Protect completions when a course changes (M)
+
+- **Problem:** editing a published course (a new required lesson, a longer duration) changes the
+  percentages of people who already completed it.
+- **Do:** completed stays completed; show admins how many learners an edit affects before saving.
+
+## Wave 4: the learner's experience
+
+### 4.1 Landing page, terms and privacy (M)
+
+- **Problem:** `/` redirects straight to the login form; there's no page saying what this is, and
+  no privacy notice although the app stores names, emails and member numbers (POPIA and GDPR).
+- **Do:** a public landing page, Terms of Use and Privacy pages and a site footer (tm-contest
+  did the same in its commit `dfb3545`), consent at registration, and "download my data" and
+  "delete my account" on the profile.
+- **Conflicts:** `auth.config.ts` (public routes) with 1.4.
+
+### 4.2 Loading, error and not-found states (S)
+
+- **Problem:** there are no `loading.tsx`, `error.tsx` or `not-found.tsx` files, so slow pages
+  show nothing and failures show the framework default.
+- **Do:** add them for the learner and admin sections (read the Next.js 16 docs in
+  `node_modules/next/dist/docs/` first, as AGENTS.md requires).
+
+### 4.3 Tell the learner what's left (S)
+
+- **Problem:** `evaluateCourseCompletion` already produces the reasons a course isn't complete,
+  but the course page only shows a percentage. The lesson page also doesn't refresh when a video
+  finishes, so "Up next" and the lesson list stay stale until a reload.
+- **Do:** show the outstanding requirements on the course page, and refresh the lesson page's
+  server data when a lesson completes (the players already accept `onProgressUpdate`).
+
+### 4.4 Accessibility and captions pass (M)
+
+- **Do:** audit with Lighthouse and a screen reader against WCAG 2.2 AA; add caption tracks
+  (`.vtt`) for MP4 lessons and a transcript field per lesson; check focus order in the mobile
+  lesson sheet. Add a Lighthouse gate to the deploy workflow as robertrules has
+  (`scripts/lighthouse.sh`, `lighthouserc.json`).
+
+### 4.5 Installable, with dark mode (S)
+
+- **Do:** web app manifest and icons so it installs on a phone, and a dark theme (the shadcn
+  tokens are already in `globals.css`).
+
+## Wave 5: engineering safety net
+
+### 5.1 API tests against a real database (M)
+
+- **Problem:** the 44 unit tests cover pure logic only. No route handler is tested, and the
+  deploy workflow's check job has no database.
+- **Do:** tests for register, progress, attestation and the admin APIs against PostgreSQL (a
+  service container in `.github/workflows/deploy.yml`, as tm-contest does with
+  `TEST_DATABASE_URL`).
+
+### 5.2 End-to-end tests of the main journeys (M)
+
+- **Do:** Playwright, as in tm-contest (`playwright.config.ts`, `e2e/`): register, sign in with
+  the logged magic link, watch a local lesson to completion, attest, and see the completion in
+  the admin report; plus an admin building a course.
+
+### 5.3 A pull-request check (S)
+
+- **Problem:** `bun run ci` only runs on pushes to `main`, as part of the deploy.
+- **Do:** a `quality.yml` workflow for pull requests, as tm-scrapper and reports have.
+
+### 5.4 Server setup and backups (M)
+
+- **Do:** write `playbooks/configure-tli.yml` in `~/projects/ansible/hetzner` from
+  `configure-tm-contest.yml` (stack folder, `secrets.env`, nginx, TLS, port 8095, monitoring of
+  the `tli` container), and add the database to `configure-db-backups.yml`.
+- **Outside this repo.** Needs the SMTP details for `EMAIL_SERVER` from the owner.
+
+### 5.5 Structured logs and error reporting (S)
+
+- **Do:** one logger with request context in place of scattered `console.error`, and a clear log
+  line when a magic link can't be sent.
+
+## Suggested order
+
+1. Wave 1 first: 1.1 and 1.3 are the ones that undermine the completion record.
+2. 5.1 and 5.3 early, so everything after lands with tests and a PR check.
+3. 2.1 and 2.2 next: they turn the app from a video tracker into the district's training record.
+4. 3.3 before any other editor work, then 3.1.
+5. The rest by appetite.

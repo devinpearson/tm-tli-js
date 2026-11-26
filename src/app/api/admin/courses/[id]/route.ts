@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { requireAdmin } from "@/lib/admin";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { slugify } from "@/lib/slugify";
@@ -15,19 +16,12 @@ const courseSchema = z.object({
   minTotalPlayedSeconds: z.number().int().min(0).nullable().optional(),
   requireAttestation: z.boolean().optional(),
   enforceSequence: z.boolean().optional(),
+  officerTraining: z.boolean().optional(),
 });
 
-async function requireAdmin() {
-  const session = await auth();
-  if (!session?.user?.id || session.user.role !== "ADMIN") {
-    return null;
-  }
-  return session;
-}
-
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const session = await requireAdmin();
-  if (!session) {
+  const admin = await requireAdmin(await auth());
+  if (!admin) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -50,8 +44,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
 }
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const session = await requireAdmin();
-  if (!session) {
+  const admin = await requireAdmin(await auth());
+  if (!admin) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -78,6 +72,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
           ? { requireAttestation: data.requireAttestation }
           : {}),
         ...(data.enforceSequence !== undefined ? { enforceSequence: data.enforceSequence } : {}),
+        ...(data.officerTraining !== undefined ? { officerTraining: data.officerTraining } : {}),
       },
     });
 
@@ -91,8 +86,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 }
 
 export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const session = await requireAdmin();
-  if (!session) {
+  const admin = await requireAdmin(await auth());
+  if (!admin) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

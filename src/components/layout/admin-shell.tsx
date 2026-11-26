@@ -1,4 +1,11 @@
-import { BarChart3, BookOpen, LayoutDashboard, Users } from "lucide-react";
+import {
+  BarChart3,
+  BookOpen,
+  Building2,
+  CalendarRange,
+  LayoutDashboard,
+  Users,
+} from "lucide-react";
 import Link from "next/link";
 
 import { cn } from "@/lib/utils";
@@ -8,6 +15,8 @@ const links = [
   { href: "/admin/courses", label: "Courses", icon: BookOpen },
   { href: "/admin/users", label: "Users", icon: Users },
   { href: "/admin/reports", label: "Reports", icon: BarChart3 },
+  { href: "/admin/clubs", label: "Clubs", icon: Building2 },
+  { href: "/admin/rounds", label: "Training rounds", icon: CalendarRange },
 ];
 
 export function AdminShell({

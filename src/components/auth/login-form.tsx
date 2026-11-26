@@ -10,12 +10,17 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
+const RATE_LIMIT_MESSAGE = "Too many sign-in attempts. Please wait a few minutes and try again.";
+
 export function LoginForm() {
   const searchParams = useSearchParams();
   const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(
+    searchParams.get("error") === "RateLimit" ? RATE_LIMIT_MESSAGE : null,
+  );
   const [sent, setSent] = useState(searchParams.get("verify") === "1");
+  const justRegistered = searchParams.get("registered") === "1";
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -30,7 +35,11 @@ export function LoginForm() {
       });
 
       if (result?.error) {
-        setError("Unable to send sign-in link. Make sure you are registered.");
+        setError(
+          result.error === "RateLimit" || result.status === 429
+            ? RATE_LIMIT_MESSAGE
+            : "Unable to send the sign-in link. Please try again.",
+        );
         return;
       }
 
@@ -54,9 +63,15 @@ export function LoginForm() {
         {sent ? (
           <div className="space-y-4">
             <p className="text-sm text-muted-foreground">
-              Check your email for a sign-in link. In development, the link is printed in the server
-              console.
+              {justRegistered && sent
+                ? "Check your email for a link to confirm your address. Your account is created when you use it, and the link works for 24 hours."
+                : "Check your email. If there's an account for that address you'll get a sign-in link; if not, the email explains how to register."}
             </p>
+            {process.env.NODE_ENV === "development" ? (
+              <p className="text-xs text-muted-foreground">
+                Development: no email is sent. The message is printed in the server console.
+              </p>
+            ) : null}
             <Button variant="outline" className="w-full min-h-11" onClick={() => setSent(false)}>
               Use a different email
             </Button>

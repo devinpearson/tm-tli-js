@@ -59,8 +59,30 @@ export function LessonOutlineSheet({
   );
 }
 
-export function UpNextLink({ href, title }: { href?: string; title?: string }) {
+export function UpNextLink({
+  href,
+  title,
+  locked = false,
+}: {
+  href?: string;
+  title?: string;
+  locked?: boolean;
+}) {
   if (!href || !title) return null;
+
+  if (locked) {
+    return (
+      <div className="rounded-lg border border-dashed bg-muted/30 p-4">
+        <p className="text-sm text-muted-foreground">Up next</p>
+        {/* Still a link: the page doesn't reload when the video finishes, and the lesson page
+            checks the lock again when it's opened. */}
+        <Link href={href} className="mt-1 block text-base font-medium text-primary">
+          {title}
+        </Link>
+        <p className="mt-1 text-xs text-muted-foreground">Unlocks when you finish this lesson.</p>
+      </div>
+    );
+  }
 
   return (
     <div className="rounded-lg border bg-muted/30 p-4">

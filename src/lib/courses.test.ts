@@ -10,6 +10,7 @@ import {
   getContinueTarget,
   getEstimatedDurationLabel,
   getLessonPercent,
+  getLockedLessonIds,
   getNextLesson,
   isLessonComplete,
 } from "./courses";
@@ -23,6 +24,7 @@ function lesson(id: string, overrides: Partial<Lesson> = {}): Lesson {
     title: `Lesson ${id}`,
     mediaType: "LOCAL",
     vimeoId: null,
+    youtubeId: null,
     videoUrl: "/videos/lesson.mp4",
     durationSeconds: 100,
     sortOrder: 0,
@@ -60,6 +62,7 @@ function course(overrides: Partial<CourseWithContent> = {}): CourseWithContent {
     minTotalPlayedSeconds: null,
     requireAttestation: true,
     enforceSequence: false,
+    officerTraining: false,
     createdAt: now,
     updatedAt: now,
     modules: [
@@ -201,5 +204,38 @@ describe("durations", () => {
     for (const m of noDurations.modules) for (const l of m.lessons) l.durationSeconds = 0;
     expect(getEstimatedDurationLabel({ ...noDurations, estimatedMinutes: 1 })).toBe("1 minute");
     expect(getEstimatedDurationLabel(course())).toBe("5 minutes");
+  });
+});
+
+describe("getLockedLessonIds", () => {
+  // Order: a (optional), b (required), c (required, next module).
+  const sequenced = () => course({ enforceSequence: true });
+
+  test("locks nothing when the course doesn't enforce its sequence", () => {
+    expect(getLockedLessonIds(course(), new Map()).size).toBe(0);
+  });
+
+  test("locks every lesson after the first unfinished required lesson", () => {
+    expect([...getLockedLessonIds(sequenced(), new Map())]).toEqual(["c"]);
+  });
+
+  test("an optional lesson doesn't hold the next one back", () => {
+    const map = new Map([["b", progress("b", 95)]]);
+    expect(getLockedLessonIds(sequenced(), map).size).toBe(0);
+  });
+
+  test("a partly watched required lesson still locks what follows", () => {
+    const map = new Map([["b", progress("b", 50)]]);
+    expect([...getLockedLessonIds(sequenced(), map)]).toEqual(["c"]);
+  });
+
+  test("continue skips a last-opened lesson that is locked", () => {
+    const target = getContinueTarget(sequenced(), courseProgress({ lastLessonId: "c" }), new Map());
+    expect(target?.id).toBe("b");
+  });
+
+  test("lessons the learner already started stay open", () => {
+    const map = new Map([["c", progress("c", 10)]]);
+    expect(getLockedLessonIds(sequenced(), map).size).toBe(0);
   });
 });

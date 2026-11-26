@@ -2,6 +2,7 @@
 
 import Player from "@vimeo/player";
 import { useEffect, useRef } from "react";
+import { PlayerNotices } from "@/components/course/player-notices";
 import { useVideoProgress } from "@/components/course/use-video-progress";
 import { Progress } from "@/components/ui/progress";
 import { SEEK_BUFFER_SECONDS } from "@/lib/video-progress";
@@ -27,14 +28,21 @@ export function VimeoPlayer({
 }: VimeoPlayerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<Player | null>(null);
-  const { percent, maxPositionRef, flushProgress, startTicking, stopTicking, recordTimeupdate } =
-    useVideoProgress({
-      lessonId,
-      durationSeconds,
-      initialPlayedSeconds,
-      initialMaxPosition,
-      onProgressUpdate,
-    });
+  const {
+    percent,
+    maxPositionRef,
+    flushProgress,
+    startTicking,
+    stopTicking,
+    recordTimeupdate,
+    saveProblem,
+  } = useVideoProgress({
+    lessonId,
+    durationSeconds,
+    initialPlayedSeconds,
+    initialMaxPosition,
+    onProgressUpdate,
+  });
 
   // maxPositionRef is a ref from useVideoProgress: read at seek time, never a reason to re-create the player.
   // biome-ignore lint/correctness/useExhaustiveDependencies: see above
@@ -47,6 +55,8 @@ export function VimeoPlayer({
       title: false,
       byline: false,
       portrait: false,
+      // Watch time is wall-clock time, so the video stays at normal speed.
+      speed: false,
     });
 
     playerRef.current = player;
@@ -54,6 +64,13 @@ export function VimeoPlayer({
     player.ready().then(async () => {
       if (initialPosition > 0) {
         await player.setCurrentTime(initialPosition);
+      }
+    });
+
+    player.on("playbackratechange", async (data) => {
+      if (data.playbackRate !== undefined && data.playbackRate !== 1) {
+        // Rejects when the video's owner doesn't allow speed changes; then there's nothing to undo.
+        await player.setPlaybackRate(1).catch(() => {});
       }
     });
 
@@ -116,6 +133,7 @@ export function VimeoPlayer({
         </div>
         <Progress value={percent} />
       </div>
+      <PlayerNotices saveProblem={saveProblem} />
       <p className="text-sm text-muted-foreground">
         Enable captions in the Vimeo player menu if available.
       </p>

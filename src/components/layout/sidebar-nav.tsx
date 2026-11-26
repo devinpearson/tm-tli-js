@@ -1,4 +1,4 @@
-import { BookOpen, Home, Shield, User } from "lucide-react";
+import { Award, BookOpen, Home, Shield, User } from "lucide-react";
 import Link from "next/link";
 
 import { cn } from "@/lib/utils";
@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 const learnerLinks = [
   { href: "/dashboard", label: "Dashboard", icon: Home },
   { href: "/courses", label: "Courses", icon: BookOpen },
+  { href: "/certificates", label: "Certificates", icon: Award },
   { href: "/profile", label: "Profile", icon: User },
 ];
 

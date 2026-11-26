@@ -26,18 +26,42 @@ bun run dev
 
 Open [http://localhost:3000](http://localhost:3000).
 
-## Magic links in development
+## Registration and sign-in
 
-When `EMAIL_SERVER` is not configured, sign-in links are printed to the terminal running `bun run dev`.
+Registering saves the details as a pending registration and emails a link. The account is only
+created when that link is used, so nobody can register an address they don't control or claim a
+member number by typing it in. Pending registrations expire after 24 hours.
+
+The pages never reveal whether an email or member number is already registered: registration and
+"send magic link" always give the same answer. What differs is the email:
+
+- an existing account gets a sign-in link;
+- a new registration gets a confirmation link;
+- a registration whose member number belongs to another account is told to contact the district;
+- an address with no account is told how to register.
+
+When `EMAIL_SERVER` is not configured, these emails (with their links) are printed to the terminal
+running `bun run dev`.
 
 ## Lesson video sources
 
-Admins can configure each lesson as either:
+Admins can configure each lesson as one of:
 
-- `Vimeo`: paste a public Vimeo video ID
-- `Local video URL`: provide a direct path like `/videos/officer-training.mp4`
+- `Vimeo`: the numeric Vimeo video ID (the video must allow embedding)
+- `YouTube`: a YouTube link (watch, youtu.be, Shorts, embed or live) or the 11-character
+  video ID; links are reduced to the ID when saved. The video must be public or unlisted, with
+  embedding allowed
+- `Video file (MP4)`: a direct path like `/videos/officer-training.mp4`
 
 For local files, place videos under `public/videos/` so they are served by Next.js and play through `video.js`.
+
+Every lesson also needs its duration in seconds: watch progress is measured against it and isn't
+read from the video. All three players track time actually played and stop learners skipping
+ahead of what they've watched.
+
+With **Enforce lesson sequence** on, each lesson unlocks only once every required lesson before
+it meets the watch requirement (optional lessons never block). Locked lessons show a lock in the
+outline, and the progress API refuses to record them.
 
 ## Module text and downloads
 

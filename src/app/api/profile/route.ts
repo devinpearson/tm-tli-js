@@ -1,16 +1,36 @@
+import type { User } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { auth } from "@/lib/auth";
+import { getClub, resolveClubSelection } from "@/lib/clubs";
 import { prisma } from "@/lib/prisma";
 
 const profileSchema = z.object({
-  name: z.string().min(1),
-  clubNumber: z.string().optional(),
-  district: z.string().optional(),
+  name: z.string().trim().min(1),
+  clubNumber: z.string().max(20).optional(),
+  // Only used when no club is chosen, or when club search is unavailable; otherwise the district
+  // comes from the club.
+  district: z.string().max(10).optional(),
   officerRole: z.string().optional(),
   termLabel: z.string().optional(),
 });
+
+function profileJson(user: User) {
+  return {
+    memberNumber: user.memberNumber,
+    name: user.name,
+    email: user.email,
+    clubNumber: user.clubNumber ?? "",
+    clubName: user.clubName ?? "",
+    district: user.district ?? "",
+    division: user.division ?? "",
+    area: user.area ?? "",
+    officerRole: user.officerRole ?? "",
+    termLabel: user.termLabel ?? "",
+    role: user.role,
+  };
+}
 
 export async function GET() {
   const session = await auth();
@@ -26,16 +46,7 @@ export async function GET() {
     return NextResponse.json({ error: "User not found" }, { status: 404 });
   }
 
-  return NextResponse.json({
-    memberNumber: user.memberNumber,
-    name: user.name,
-    email: user.email,
-    clubNumber: user.clubNumber ?? "",
-    district: user.district ?? "",
-    officerRole: user.officerRole ?? "",
-    termLabel: user.termLabel ?? "",
-    role: user.role,
-  });
+  return NextResponse.json(profileJson(user));
 }
 
 export async function PATCH(request: Request) {
@@ -48,31 +59,41 @@ export async function PATCH(request: Request) {
     const body = await request.json();
     const data = profileSchema.parse(body);
 
+    const current = await prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: { clubNumber: true, clubName: true, district: true, division: true, area: true },
+    });
+    if (!current) {
+      return NextResponse.json({ error: "User not found" }, { status: 404 });
+    }
+
+    // Same rules as registration (src/lib/clubs.ts): a new club must exist; an unchanged one is
+    // kept even when it can't be checked, so editing your name never fails over your club.
+    const club = await resolveClubSelection(
+      { clubNumber: data.clubNumber, district: data.district },
+      getClub,
+      current,
+    );
+    if (!club.ok) {
+      return NextResponse.json({ error: club.error }, { status: 400 });
+    }
+
     const user = await prisma.user.update({
       where: { id: session.user.id },
       data: {
         name: data.name,
-        clubNumber: data.clubNumber || null,
-        district: data.district || null,
+        ...club.fields,
         officerRole: data.officerRole || null,
         termLabel: data.termLabel || null,
       },
     });
 
-    return NextResponse.json({
-      memberNumber: user.memberNumber,
-      name: user.name,
-      email: user.email,
-      clubNumber: user.clubNumber ?? "",
-      district: user.district ?? "",
-      officerRole: user.officerRole ?? "",
-      termLabel: user.termLabel ?? "",
-      role: user.role,
-    });
+    return NextResponse.json(profileJson(user));
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json({ error: "Invalid profile data" }, { status: 400 });
     }
+    console.error("Profile update error:", error);
     return NextResponse.json({ error: "Unable to update profile" }, { status: 500 });
   }
 }

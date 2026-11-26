@@ -1,21 +1,14 @@
 import { NextResponse } from "next/server";
 
+import { requireAdmin } from "@/lib/admin";
 import { auth } from "@/lib/auth";
 import { computeCoursePercent, flattenLessons, formatStatus } from "@/lib/courses";
 import { prisma } from "@/lib/prisma";
 import { getReportData } from "@/lib/queries";
 
-async function requireAdmin() {
-  const session = await auth();
-  if (!session?.user?.id || session.user.role !== "ADMIN") {
-    return null;
-  }
-  return session;
-}
-
 export async function GET(request: Request) {
-  const session = await requireAdmin();
-  if (!session) {
+  const admin = await requireAdmin(await auth());
+  if (!admin) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -128,8 +121,8 @@ export async function GET(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  const session = await requireAdmin();
-  if (!session) {
+  const admin = await requireAdmin(await auth());
+  if (!admin) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

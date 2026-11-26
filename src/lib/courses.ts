@@ -109,7 +109,8 @@ export function getContinueTarget(
 
   if (courseProgress?.lastLessonId) {
     const last = lessons.find((l) => l.id === courseProgress.lastLessonId);
-    if (last) return last;
+    // A lesson that was opened but never watched can be locked when the sequence is enforced.
+    if (last && !getLockedLessonIds(course, lessonProgressMap).has(last.id)) return last;
   }
 
   return getNextLesson(course, lessonProgressMap, course.minWatchPercent) ?? lessons[0];
@@ -155,4 +156,31 @@ export function formatStatus(status: CourseProgress["status"]): string {
     default:
       return status;
   }
+}
+
+/**
+ * Lessons a learner can't open yet because the course enforces its sequence.
+ *
+ * With `enforceSequence` on, a lesson stays locked until every required lesson before it (in
+ * module, then lesson order) meets the watch requirement. Optional lessons never hold anything
+ * back. A lesson the learner has already started stays open, so switching the setting on part-way
+ * through a course doesn't take away lessons they're in the middle of.
+ */
+export function getLockedLessonIds(
+  course: CourseWithContent,
+  lessonProgressMap: Map<string, Pick<LessonProgress, "playedSeconds" | "completed">>,
+): Set<string> {
+  const locked = new Set<string>();
+  if (!course.enforceSequence) return locked;
+
+  let blocked = false;
+  for (const lesson of flattenLessons(course)) {
+    const progress = lessonProgressMap.get(lesson.id);
+    const started = !!progress && (progress.completed || progress.playedSeconds > 0);
+    if (blocked && !started) locked.add(lesson.id);
+    if (lesson.required && !isLessonComplete(lesson, progress, course.minWatchPercent)) {
+      blocked = true;
+    }
+  }
+  return locked;
 }

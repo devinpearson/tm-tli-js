@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 
 import { CourseEditor } from "@/components/admin/course-editor";
+import { requireAdmin } from "@/lib/admin";
 import { auth } from "@/lib/auth";
 import { getCourseAdmin } from "@/lib/queries";
 
@@ -9,8 +10,7 @@ export default async function AdminCourseDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const session = await auth();
-  if (!session?.user?.id || session.user.role !== "ADMIN") redirect("/dashboard");
+  if (!(await requireAdmin(await auth()))) redirect("/dashboard");
 
   const { id } = await params;
   const course = await getCourseAdmin(id);

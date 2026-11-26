@@ -72,6 +72,37 @@ register() {
 [ "$(register '{}')" = "400" ] || fail "registration does not validate its input"
 learner='{"memberNumber":"12345678","email":"smoke@example.com","name":"Smoke Test"}'
 [ "$(register "$learner")" = "200" ] || fail "could not register a learner"
-[ "$(register "$learner")" = "409" ] || fail "a duplicate registration was accepted"
+# The same answer again: the API never reveals what's already registered.
+[ "$(register "$learner")" = "200" ] || fail "a repeat registration was answered differently"
+count_rows() { docker exec "$RUN_ID-db" psql -U tli -d tli -tAc "select count(*) from \"$1\""; }
+# No account until the emailed link is used; the details wait as one pending registration.
+users=$(count_rows User)
+pending=$(count_rows PendingRegistration)
+[ "$users" = "0" ] && [ "$pending" = "1" ] ||
+  fail "registration should leave 0 users and 1 pending (got $users and $pending)"
+
+echo "5. Sends security headers and rate-limits registration"
+# Read the headers first: with pipefail, `curl | grep -q` fails when grep exits early.
+login_headers=$(curl -fsS -D - -o /dev/null "$base/login")
+grep -qi '^content-security-policy:.*frame-ancestors' <<<"$login_headers" ||
+  fail "the login page has no Content-Security-Policy"
+grep -qi '^x-content-type-options: *nosniff' <<<"$login_headers" ||
+  fail "the login page has no X-Content-Type-Options: nosniff"
+
+# The limit is 40 an hour per client IP (RATE_LIMITS.registerPerIp in src/lib/rate-limit.ts) and
+# the three registrations above came from this same address, so a 429 must turn up within 45.
+limited=""
+for _ in $(seq 1 45); do
+  code=$(register '{}')
+  if [ "$code" = "429" ]; then
+    limited=yes
+    break
+  fi
+  [ "$code" = "400" ] || fail "a bad registration returned $code, not 400 or 429"
+done
+[ -n "$limited" ] || fail "repeated registrations were never rate-limited (no 429)"
+retry_headers=$(curl -s -D - -o /dev/null -X POST "$base/api/register" \
+  -H 'content-type: application/json' -d '{}')
+grep -qi '^retry-after: *[0-9]' <<<"$retry_headers" || fail "the 429 has no Retry-After header"
 
 echo "Smoke test passed"

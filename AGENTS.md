@@ -18,6 +18,10 @@ For example: `middleware.ts` is now `src/proxy.ts` (Next.js 16 renamed the conve
 - **Auth:** Auth.js magic links, JWT sessions. Route access rules live in the `authorized`
   callback in [src/lib/auth.config.ts](src/lib/auth.config.ts) (used by `src/proxy.ts`); public
   API routes (`/api/health`, `/api/register`, `/api/auth/*`) must be listed there.
+- **Registration:** `/api/register` only stores a `PendingRegistration`; the `User` is created in
+  the adapter's `createUser` (src/lib/auth.ts) when the emailed link is used. Registration and
+  sign-in must give the same answer whatever is already registered; differences belong in the
+  email ([src/lib/registration.ts](src/lib/registration.ts)).
 - **Pure logic** (course completion, progress, durations) is in [src/lib/courses.ts](src/lib/courses.ts)
   with tests beside it. Keep rules there, not in route handlers, so they stay testable.
 - `src/components/ui` is shadcn-generated and excluded from Biome; regenerate rather than hand-edit.

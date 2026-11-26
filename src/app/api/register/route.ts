@@ -1,66 +1,87 @@
-import type { Role } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-
+import { getClientIp } from "@/lib/client-ip";
+import { getClub, resolveClubSelection } from "@/lib/clubs";
 import { prisma } from "@/lib/prisma";
+import { createRateLimiter, RATE_LIMITS } from "@/lib/rate-limit";
+import { PENDING_REGISTRATION_CLEANUP_MS } from "@/lib/registration";
+
+// Every attempt counts, valid or not, so the limit also slows anyone filling the pending table
+// or sending confirmation emails to other people's addresses. In memory: see
+// src/lib/rate-limit.ts.
+const registerLimiter = createRateLimiter(RATE_LIMITS.registerPerIp);
 
 const registerSchema = z.object({
   memberNumber: z.string().min(1, "Member number is required"),
   email: z.string().email("Valid email is required"),
   name: z.string().min(1, "Name is required"),
-  clubNumber: z.string().optional(),
-  district: z.string().optional(),
+  clubNumber: z.string().max(20, "Club number is too long").optional(),
+  // Only used when no club is chosen, or when club search is unavailable; otherwise the district
+  // comes from the club.
+  district: z.string().max(10, "District is too long").optional(),
   officerRole: z.string().optional(),
   termLabel: z.string().optional(),
 });
 
-function getAdminEmails(): string[] {
-  return (process.env.ADMIN_EMAILS ?? "")
-    .split(",")
-    .map((email) => email.trim().toLowerCase())
-    .filter(Boolean);
-}
-
 export async function POST(request: Request) {
+  const rateLimit = registerLimiter.check(getClientIp(request.headers));
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      { error: "Too many registration attempts. Please try again later." },
+      { status: 429, headers: { "Retry-After": String(rateLimit.retryAfterSeconds) } },
+    );
+  }
+
   try {
     const body = await request.json();
     const data = registerSchema.parse(body);
     const email = data.email.toLowerCase();
-    const adminEmails = getAdminEmails();
-    const role: Role = adminEmails.includes(email) ? "ADMIN" : "LEARNER";
+    const now = Date.now();
 
-    const existingEmail = await prisma.user.findUnique({ where: { email } });
-    if (existingEmail) {
-      return NextResponse.json(
-        { error: "An account with this email already exists. Please sign in." },
-        { status: 409 },
-      );
+    // A club, when given, must be a real one: its district, division and area come from the
+    // Toastmasters reports API (src/lib/clubs.ts). This answer is about the club, not about who
+    // is registered, so it can differ. If the API is down the number is kept as typed.
+    const club = await resolveClubSelection(
+      { clubNumber: data.clubNumber, district: data.district },
+      getClub,
+    );
+    if (!club.ok) {
+      return NextResponse.json({ error: club.error }, { status: 400 });
     }
 
-    const existingMember = await prisma.user.findUnique({
-      where: { memberNumber: data.memberNumber },
+    // Nothing here depends on whether the email or member number is already registered, so the
+    // answer can't be used to find out. Existing accounts get a sign-in link instead; a member
+    // number that belongs to someone else is explained in the email (src/lib/registration.ts).
+    const existingAccount = await prisma.user.findUnique({
+      where: { email },
+      select: { id: true },
     });
-    if (existingMember) {
-      return NextResponse.json(
-        { error: "This member number is already registered." },
-        { status: 409 },
-      );
+
+    if (!existingAccount) {
+      const details = {
+        memberNumber: data.memberNumber.trim(),
+        name: data.name.trim(),
+        ...club.fields,
+        officerRole: data.officerRole?.trim() || null,
+        termLabel: data.termLabel?.trim() || null,
+      };
+      await prisma.$transaction([
+        prisma.pendingRegistration.deleteMany({
+          where: { updatedAt: { lt: new Date(now - PENDING_REGISTRATION_CLEANUP_MS) } },
+        }),
+        // Registering again replaces the details and restarts the 24 hours.
+        prisma.pendingRegistration.upsert({
+          where: { email },
+          create: { email, ...details },
+          update: details,
+        }),
+      ]);
     }
 
-    await prisma.user.create({
-      data: {
-        memberNumber: data.memberNumber,
-        email,
-        name: data.name,
-        clubNumber: data.clubNumber || null,
-        district: data.district || null,
-        officerRole: data.officerRole || null,
-        termLabel: data.termLabel || null,
-        role,
-      },
+    return NextResponse.json({
+      success: true,
+      message: "Check your email for a link to confirm your address and finish registering.",
     });
-
-    return NextResponse.json({ success: true });
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json(

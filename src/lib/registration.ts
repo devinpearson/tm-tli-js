@@ -1,0 +1,148 @@
+/**
+ * Registration by email confirmation.
+ *
+ * Registering stores a PendingRegistration and emails a link; the User is only created when the
+ * link is used (createUser in src/lib/auth.ts). Nothing the browser sees depends on whether an
+ * email address or member number is already registered: the register API always answers the same
+ * way, and every sign-in request "succeeds". The difference only shows in the email, which only
+ * the owner of the address can read.
+ */
+
+/** How long a pending registration stays usable. Matches the sign-in link's lifetime. */
+export const PENDING_REGISTRATION_TTL_MS = 24 * 60 * 60 * 1000;
+
+/** Pending registrations older than this are deleted when someone next registers. */
+export const PENDING_REGISTRATION_CLEANUP_MS = 7 * 24 * 60 * 60 * 1000;
+
+export type PendingSummary = { memberNumber: string; updatedAt: Date };
+
+export type EmailAccountState = {
+  /** A User with this email exists. */
+  hasAccount: boolean;
+  /** The pending registration for this email, if any. */
+  pending: PendingSummary | null;
+  /** The pending registration's member number already belongs to another User. */
+  memberNumberTaken: boolean;
+};
+
+export function isPendingFresh(pending: PendingSummary | null, now: Date): boolean {
+  return !!pending && now.getTime() - pending.updatedAt.getTime() <= PENDING_REGISTRATION_TTL_MS;
+}
+
+/** Which email to send when someone asks for a link for this address. */
+export type LinkEmailKind =
+  | "sign-in"
+  | "finish-registration"
+  | "member-number-taken"
+  | "no-account";
+
+export function linkEmailKind(state: EmailAccountState, now: Date): LinkEmailKind {
+  if (state.hasAccount) return "sign-in";
+  if (!isPendingFresh(state.pending, now)) return "no-account";
+  return state.memberNumberTaken ? "member-number-taken" : "finish-registration";
+}
+
+/** Why a used link can't create an account; each maps to a message on the register page. */
+export type RegistrationBlock = "no-registration" | "member-number-taken";
+
+/**
+ * Whether using a valid link may sign this address in, creating the account if needed.
+ * Returns null when it may, or the reason it may not.
+ */
+export function linkUseBlock(state: EmailAccountState, now: Date): RegistrationBlock | null {
+  if (state.hasAccount) return null;
+  if (!isPendingFresh(state.pending, now)) return "no-registration";
+  return state.memberNumberTaken ? "member-number-taken" : null;
+}
+
+export const REGISTRATION_BLOCK_MESSAGES: Record<RegistrationBlock, string> = {
+  "no-registration":
+    "That link has expired or there's no registration waiting for this email. Please register again.",
+  "member-number-taken":
+    "That member number is already registered to another account. If it's yours, ask your district's TLI administrator to help.",
+};
+
+export function isRegistrationBlock(value: string | null | undefined): value is RegistrationBlock {
+  return !!value && Object.hasOwn(REGISTRATION_BLOCK_MESSAGES, value);
+}
+
+type LinkEmail = { subject: string; text: string; html: string };
+
+/**
+ * The email for each kind. `url` is the sign-in link from Auth.js (unused for kinds that must not
+ * sign anyone in); `siteUrl` is the app's origin. No user-entered text goes into these emails.
+ */
+export function buildLinkEmail(kind: LinkEmailKind, url: string, siteUrl: string): LinkEmail {
+  const registerUrl = `${siteUrl}/register`;
+  const expiry = "The link works once and expires in 24 hours.";
+  const ignore = "If you didn't ask for this, you can ignore this email.";
+
+  switch (kind) {
+    case "sign-in":
+      return email(
+        "Sign in to TLI Training",
+        ["Use the link below to sign in to TLI Training.", expiry, ignore],
+        { label: "Sign in", href: url },
+      );
+    case "finish-registration":
+      return email(
+        "Confirm your TLI Training account",
+        [
+          "Use the link below to confirm your email address and finish creating your TLI Training account.",
+          expiry,
+          "If you didn't register, ignore this email and no account will be created.",
+        ],
+        { label: "Confirm and sign in", href: url },
+      );
+    case "member-number-taken":
+      return email(
+        "Your TLI Training registration",
+        [
+          "Someone tried to register for TLI Training with this email address, but the member number they gave is already registered to another account, so no account was created.",
+          "If that member number is yours, ask your district's TLI administrator to help.",
+          ignore,
+        ],
+        null,
+      );
+    case "no-account":
+      return email(
+        "Signing in to TLI Training",
+        [
+          "Someone asked to sign in to TLI Training with this email address, but there's no account for it yet. To create one, register using the link below.",
+          ignore,
+        ],
+        { label: "Register", href: registerUrl },
+      );
+  }
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+function email(
+  subject: string,
+  paragraphs: string[],
+  action: { label: string; href: string } | null,
+): LinkEmail {
+  const text = [
+    subject,
+    "",
+    ...paragraphs.flatMap((p, i) => (i === 0 && action ? [p, "", action.href, ""] : [p, ""])),
+  ]
+    .join("\n")
+    .trim();
+  const html = [
+    ...paragraphs.map((p, i) => {
+      const paragraph = `<p>${escapeHtml(p)}</p>`;
+      return i === 0 && action
+        ? `${paragraph}<p><a href="${escapeHtml(action.href)}">${escapeHtml(action.label)}</a></p>`
+        : paragraph;
+    }),
+  ].join("");
+  return { subject, text, html };
+}

@@ -2,19 +2,23 @@ import { LessonMediaType } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { requireAdmin } from "@/lib/admin";
 import { auth } from "@/lib/auth";
+import { parseYouTubeId } from "@/lib/lesson-media";
 import { prisma } from "@/lib/prisma";
+import { isBlankOrSafeUrl, safeUrlError } from "@/lib/safe-url";
 
 const lessonSchema = z
   .object({
-    title: z.string().min(1),
+    title: z.string().min(1, "Lesson title is required"),
     mediaType: z.nativeEnum(LessonMediaType),
     vimeoId: z.string().optional(),
-    videoUrl: z.string().optional(),
+    youtubeId: z.string().optional(),
+    videoUrl: z.string().trim().refine(isBlankOrSafeUrl, safeUrlError("Video URL")).optional(),
     durationSeconds: z.number().int().min(0).optional(),
     sortOrder: z.number().int().optional(),
     required: z.boolean().optional(),
-    resourceUrl: z.string().optional(),
+    resourceUrl: z.string().trim().refine(isBlankOrSafeUrl, safeUrlError("File URL")).optional(),
     resourceLabel: z.string().optional(),
   })
   .superRefine((data, ctx) => {
@@ -23,6 +27,22 @@ const lessonSchema = z
         code: z.ZodIssueCode.custom,
         message: "Vimeo ID is required for Vimeo lessons",
         path: ["vimeoId"],
+      });
+    }
+
+    if (data.mediaType === LessonMediaType.YOUTUBE && !data.youtubeId?.trim()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "YouTube link or ID is required for YouTube lessons",
+        path: ["youtubeId"],
+      });
+    }
+
+    if (data.youtubeId?.trim() && !parseYouTubeId(data.youtubeId)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "That isn't a YouTube video link or ID",
+        path: ["youtubeId"],
       });
     }
 
@@ -35,20 +55,12 @@ const lessonSchema = z
     }
   });
 
-async function requireAdmin() {
-  const session = await auth();
-  if (!session?.user?.id || session.user.role !== "ADMIN") {
-    return null;
-  }
-  return session;
-}
-
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ moduleId: string }> },
 ) {
-  const session = await requireAdmin();
-  if (!session) {
+  const admin = await requireAdmin(await auth());
+  if (!admin) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -65,7 +77,11 @@ export async function POST(
         title: data.title,
         mediaType: data.mediaType,
         vimeoId: data.mediaType === LessonMediaType.VIMEO ? (data.vimeoId ?? null) : null,
-        videoUrl: data.mediaType === LessonMediaType.LOCAL ? (data.videoUrl ?? null) : null,
+        youtubeId:
+          data.mediaType === LessonMediaType.YOUTUBE && data.youtubeId
+            ? parseYouTubeId(data.youtubeId)
+            : null,
+        videoUrl: data.mediaType === LessonMediaType.LOCAL ? data.videoUrl || null : null,
         durationSeconds: data.durationSeconds ?? 0,
         sortOrder: data.sortOrder ?? count,
         required: data.required ?? true,
@@ -77,7 +93,10 @@ export async function POST(
     return NextResponse.json(lesson, { status: 201 });
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return NextResponse.json({ error: "Invalid lesson data" }, { status: 400 });
+      return NextResponse.json(
+        { error: error.issues[0]?.message ?? "Invalid lesson data" },
+        { status: 400 },
+      );
     }
     return NextResponse.json({ error: "Unable to create lesson" }, { status: 500 });
   }

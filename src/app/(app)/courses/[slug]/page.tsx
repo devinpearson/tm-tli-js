@@ -1,7 +1,8 @@
 import { notFound, redirect } from "next/navigation";
-
+import { CertificateLink } from "@/components/certificates/certificate-link";
 import { AttestationForm } from "@/components/course/attestation-form";
 import { CourseOutline } from "@/components/course/course-outline";
+import { RetakeCard } from "@/components/course/retake-card";
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button-link";
 import { Progress } from "@/components/ui/progress";
@@ -20,6 +21,7 @@ import {
   getUserLessonProgress,
   mapLessonProgress,
 } from "@/lib/queries";
+import { getRetakeRound } from "@/lib/training-rounds";
 
 export default async function CoursePage({ params }: { params: Promise<{ slug: string }> }) {
   const session = await auth();
@@ -36,6 +38,8 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
   const percent = computeCoursePercent(course, lessonProgressMap);
   const continueLesson = getContinueTarget(course, courseProgress, lessonProgressMap);
   const evaluation = evaluateCourseCompletion(course, lessonProgressMap, courseProgress);
+  // Officer training counts per round: offer to start again once a new round has begun.
+  const retakeRound = await getRetakeRound(session.user.id, course.id);
   const lessonsCompleteExceptAttestation = evaluation.reasons.every((reason) =>
     reason.includes("attestation"),
   );
@@ -81,12 +85,16 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
           lessonsCompleteExceptAttestation ? (
             <AttestationForm courseId={course.id} />
           ) : null}
+          {retakeRound ? <RetakeCard courseId={course.id} roundName={retakeRound} /> : null}
           {courseProgress.completedAt ? (
-            <div className="rounded-lg border border-primary/30 bg-primary/5 px-4 py-3 text-sm">
-              Completed on{" "}
-              {new Date(courseProgress.completedAt).toLocaleDateString(undefined, {
-                dateStyle: "medium",
-              })}
+            <div className="space-y-3 rounded-lg border border-primary/30 bg-primary/5 px-4 py-3 text-sm">
+              <p>
+                Completed on{" "}
+                {new Date(courseProgress.completedAt).toLocaleDateString(undefined, {
+                  dateStyle: "medium",
+                })}
+              </p>
+              <CertificateLink courseId={course.id} userId={session.user.id} className="w-full" />
             </div>
           ) : null}
         </aside>

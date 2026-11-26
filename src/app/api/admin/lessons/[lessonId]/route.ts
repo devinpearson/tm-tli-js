@@ -2,19 +2,33 @@ import { LessonMediaType } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { requireAdmin } from "@/lib/admin";
 import { auth } from "@/lib/auth";
+import { parseYouTubeId } from "@/lib/lesson-media";
 import { prisma } from "@/lib/prisma";
+import { isBlankOrSafeUrl, safeUrlError } from "@/lib/safe-url";
 
 const lessonSchema = z
   .object({
-    title: z.string().min(1).optional(),
+    title: z.string().min(1, "Lesson title is required").optional(),
     mediaType: z.nativeEnum(LessonMediaType).optional(),
     vimeoId: z.string().nullable().optional(),
-    videoUrl: z.string().nullable().optional(),
+    youtubeId: z.string().nullable().optional(),
+    videoUrl: z
+      .string()
+      .trim()
+      .refine(isBlankOrSafeUrl, safeUrlError("Video URL"))
+      .nullable()
+      .optional(),
     durationSeconds: z.number().int().min(0).optional(),
     sortOrder: z.number().int().optional(),
     required: z.boolean().optional(),
-    resourceUrl: z.string().nullable().optional(),
+    resourceUrl: z
+      .string()
+      .trim()
+      .refine(isBlankOrSafeUrl, safeUrlError("File URL"))
+      .nullable()
+      .optional(),
     resourceLabel: z.string().nullable().optional(),
   })
   .superRefine((data, ctx) => {
@@ -23,6 +37,22 @@ const lessonSchema = z
         code: z.ZodIssueCode.custom,
         message: "Vimeo ID is required for Vimeo lessons",
         path: ["vimeoId"],
+      });
+    }
+
+    if (data.mediaType === LessonMediaType.YOUTUBE && !data.youtubeId?.trim()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "YouTube link or ID is required for YouTube lessons",
+        path: ["youtubeId"],
+      });
+    }
+
+    if (data.youtubeId?.trim() && !parseYouTubeId(data.youtubeId)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "That isn't a YouTube video link or ID",
+        path: ["youtubeId"],
       });
     }
 
@@ -35,20 +65,12 @@ const lessonSchema = z
     }
   });
 
-async function requireAdmin() {
-  const session = await auth();
-  if (!session?.user?.id || session.user.role !== "ADMIN") {
-    return null;
-  }
-  return session;
-}
-
 export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ lessonId: string }> },
 ) {
-  const session = await requireAdmin();
-  if (!session) {
+  const admin = await requireAdmin(await auth());
+  if (!admin) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -64,11 +86,14 @@ export async function PATCH(
         ...(data.title !== undefined ? { title: data.title } : {}),
         ...(data.mediaType !== undefined ? { mediaType: data.mediaType } : {}),
         ...(data.vimeoId !== undefined ? { vimeoId: data.vimeoId } : {}),
-        ...(data.videoUrl !== undefined ? { videoUrl: data.videoUrl } : {}),
+        ...(data.youtubeId !== undefined
+          ? { youtubeId: data.youtubeId ? parseYouTubeId(data.youtubeId) : null }
+          : {}),
+        ...(data.videoUrl !== undefined ? { videoUrl: data.videoUrl || null } : {}),
         ...(data.durationSeconds !== undefined ? { durationSeconds: data.durationSeconds } : {}),
         ...(data.sortOrder !== undefined ? { sortOrder: data.sortOrder } : {}),
         ...(data.required !== undefined ? { required: data.required } : {}),
-        ...(data.resourceUrl !== undefined ? { resourceUrl: data.resourceUrl } : {}),
+        ...(data.resourceUrl !== undefined ? { resourceUrl: data.resourceUrl || null } : {}),
         ...(data.resourceLabel !== undefined ? { resourceLabel: data.resourceLabel } : {}),
       },
     });
@@ -76,7 +101,10 @@ export async function PATCH(
     return NextResponse.json(lesson);
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return NextResponse.json({ error: "Invalid lesson data" }, { status: 400 });
+      return NextResponse.json(
+        { error: error.issues[0]?.message ?? "Invalid lesson data" },
+        { status: 400 },
+      );
     }
     return NextResponse.json({ error: "Unable to update lesson" }, { status: 500 });
   }
@@ -86,8 +114,8 @@ export async function DELETE(
   _request: Request,
   { params }: { params: Promise<{ lessonId: string }> },
 ) {
-  const session = await requireAdmin();
-  if (!session) {
+  const admin = await requireAdmin(await auth());
+  if (!admin) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

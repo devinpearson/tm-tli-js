@@ -4,9 +4,10 @@ import { notFound, redirect } from "next/navigation";
 import { LessonOutlineSheet, UpNextLink } from "@/components/course/lesson-outline-sheet";
 import { LocalVideoPlayer } from "@/components/course/local-video-player";
 import { VimeoPlayer } from "@/components/course/vimeo-player";
-import { ExternalButtonLink } from "@/components/ui/button-link";
+import { YouTubePlayer } from "@/components/course/youtube-player";
+import { ButtonLink, ExternalButtonLink } from "@/components/ui/button-link";
 import { auth } from "@/lib/auth";
-import { flattenLessons } from "@/lib/courses";
+import { flattenLessons, getLockedLessonIds, getNextLesson } from "@/lib/courses";
 import {
   ensureCourseProgress,
   getLessonWithCourse,
@@ -37,6 +38,11 @@ export default async function LessonPage({
   const currentProgress = lessonProgressMap.get(lessonId);
 
   const lessons = flattenLessons(course);
+  const lockedIds = getLockedLessonIds(course, lessonProgressMap);
+  const locked = lockedIds.has(lessonId);
+  const unlockWith = locked
+    ? getNextLesson(course, lessonProgressMap, course.minWatchPercent)
+    : null;
   const currentIndex = lessons.findIndex((lesson) => lesson.id === lessonId);
   const nextLesson = currentIndex >= 0 ? lessons[currentIndex + 1] : undefined;
 
@@ -52,7 +58,22 @@ export default async function LessonPage({
 
       <div className="md:grid md:grid-cols-[minmax(0,1fr)_320px] md:gap-6">
         <div className="space-y-4">
-          {lessonData.mediaType === "LOCAL" && lessonData.videoUrl ? (
+          {locked ? (
+            <div className="space-y-3 rounded-xl border border-dashed p-6 text-sm">
+              <p className="font-medium">This lesson is locked</p>
+              <p className="text-muted-foreground">
+                This course is taken in order. Finish the earlier lessons to unlock this one.
+              </p>
+              {unlockWith ? (
+                <ButtonLink
+                  href={`/courses/${course.slug}/lessons/${unlockWith.id}`}
+                  className="w-full md:w-auto"
+                >
+                  Go to {unlockWith.title}
+                </ButtonLink>
+              ) : null}
+            </div>
+          ) : lessonData.mediaType === "LOCAL" && lessonData.videoUrl ? (
             <LocalVideoPlayer
               videoUrl={lessonData.videoUrl}
               lessonId={lessonData.id}
@@ -61,7 +82,16 @@ export default async function LessonPage({
               initialPlayedSeconds={currentProgress?.playedSeconds ?? 0}
               initialMaxPosition={currentProgress?.maxPositionSeconds ?? 0}
             />
-          ) : lessonData.vimeoId ? (
+          ) : lessonData.mediaType === "YOUTUBE" && lessonData.youtubeId ? (
+            <YouTubePlayer
+              youtubeId={lessonData.youtubeId}
+              lessonId={lessonData.id}
+              durationSeconds={lessonData.durationSeconds}
+              initialPosition={currentProgress?.maxPositionSeconds ?? 0}
+              initialPlayedSeconds={currentProgress?.playedSeconds ?? 0}
+              initialMaxPosition={currentProgress?.maxPositionSeconds ?? 0}
+            />
+          ) : lessonData.mediaType === "VIMEO" && lessonData.vimeoId ? (
             <VimeoPlayer
               vimeoId={lessonData.vimeoId}
               lessonId={lessonData.id}
@@ -94,6 +124,7 @@ export default async function LessonPage({
           <UpNextLink
             href={nextLesson ? `/courses/${course.slug}/lessons/${nextLesson.id}` : undefined}
             title={nextLesson?.title}
+            locked={nextLesson ? lockedIds.has(nextLesson.id) : false}
           />
         </div>
 

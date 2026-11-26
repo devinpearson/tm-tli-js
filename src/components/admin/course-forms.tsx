@@ -42,7 +42,8 @@ export function CreateCourseForm() {
       <CardHeader>
         <CardTitle>New course</CardTitle>
         <CardDescription>
-          Create a course, then add modules and lessons using either Vimeo or local video URLs.
+          Start with a title; you'll set everything else on the next page. New courses are hidden
+          from learners until you publish them.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -55,6 +56,9 @@ export function CreateCourseForm() {
               onChange={(event) => setTitle(event.target.value)}
               required
             />
+            <p className="text-xs text-muted-foreground">
+              For example "Club Officer Essentials". The course's web address is made from it.
+            </p>
           </div>
           {error ? <p className="text-sm text-destructive">{error}</p> : null}
           <Button type="submit" className="min-h-11 w-full md:w-auto" disabled={loading}>
@@ -84,7 +88,8 @@ export function CourseList({ courses }: { courses: CourseListItem[] }) {
               <div>
                 <CardTitle className="text-lg">{course.title}</CardTitle>
                 <CardDescription>
-                  /courses/{course.slug} · {course._count.courseProgress} enrollments
+                  {course.published ? "Published" : "Draft (hidden from learners)"} · /courses/
+                  {course.slug} · {course._count.courseProgress} enrolled
                 </CardDescription>
               </div>
               <div className="flex flex-wrap gap-2">

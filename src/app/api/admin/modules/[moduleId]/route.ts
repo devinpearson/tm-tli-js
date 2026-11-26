@@ -1,31 +1,30 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { requireAdmin } from "@/lib/admin";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { isBlankOrSafeUrl, safeUrlError } from "@/lib/safe-url";
 
 const moduleSchema = z.object({
-  title: z.string().min(1).optional(),
+  title: z.string().min(1, "Module title is required").optional(),
   description: z.string().nullable().optional(),
-  resourceUrl: z.string().nullable().optional(),
+  resourceUrl: z
+    .string()
+    .trim()
+    .refine(isBlankOrSafeUrl, safeUrlError("File URL"))
+    .nullable()
+    .optional(),
   resourceLabel: z.string().nullable().optional(),
   sortOrder: z.number().int().optional(),
 });
-
-async function requireAdmin() {
-  const session = await auth();
-  if (!session?.user?.id || session.user.role !== "ADMIN") {
-    return null;
-  }
-  return session;
-}
 
 export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ moduleId: string }> },
 ) {
-  const session = await requireAdmin();
-  if (!session) {
+  const admin = await requireAdmin(await auth());
+  if (!admin) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -55,7 +54,10 @@ export async function PATCH(
     return NextResponse.json(moduleRecord);
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return NextResponse.json({ error: "Invalid module data" }, { status: 400 });
+      return NextResponse.json(
+        { error: error.issues[0]?.message ?? "Invalid module data" },
+        { status: 400 },
+      );
     }
     return NextResponse.json({ error: "Unable to update module" }, { status: 500 });
   }
@@ -65,8 +67,8 @@ export async function DELETE(
   _request: Request,
   { params }: { params: Promise<{ moduleId: string }> },
 ) {
-  const session = await requireAdmin();
-  if (!session) {
+  const admin = await requireAdmin(await auth());
+  if (!admin) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

@@ -1,11 +1,11 @@
 import { redirect } from "next/navigation";
 
 import { UsersAdmin } from "@/components/admin/admin-panels";
+import { requireAdmin } from "@/lib/admin";
 import { auth } from "@/lib/auth";
 
 export default async function AdminUsersPage() {
-  const session = await auth();
-  if (!session?.user?.id || session.user.role !== "ADMIN") redirect("/dashboard");
+  if (!(await requireAdmin(await auth()))) redirect("/dashboard");
 
   return (
     <div className="space-y-6">

@@ -1,61 +1,57 @@
 import { redirect } from "next/navigation";
 
+import { OverviewCourseStatus } from "@/components/admin/overview-course-status";
+import { OverviewLessonDropOff } from "@/components/admin/overview-lesson-drop-off";
+import { OverviewStatTiles } from "@/components/admin/overview-stat-tiles";
+import { OverviewWeeklyCompletions } from "@/components/admin/overview-weekly-completions";
 import { ButtonLink } from "@/components/ui/button-link";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { requireAdmin } from "@/lib/admin";
+import { getAdminOverview } from "@/lib/admin-stats";
 import { auth } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
-import { getAllCoursesAdmin } from "@/lib/queries";
 
-export default async function AdminHomePage() {
-  const session = await auth();
-  if (!session?.user?.id || session.user.role !== "ADMIN") redirect("/dashboard");
+export default async function AdminHomePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ course?: string | string[] }>;
+}) {
+  if (!(await requireAdmin(await auth()))) redirect("/dashboard");
 
-  const [courses, users, completedCount] = await Promise.all([
-    getAllCoursesAdmin(),
-    prisma.user.count(),
-    prisma.courseProgress.count({ where: { status: "COMPLETED" } }),
-  ]);
+  const { course } = await searchParams;
+  const overview = await getAdminOverview(typeof course === "string" ? course : null);
 
   return (
     <div className="space-y-6">
-      <div className="grid gap-4 md:grid-cols-3">
-        <Card>
-          <CardHeader>
-            <CardDescription>Courses</CardDescription>
-            <CardTitle className="text-3xl">{courses.length}</CardTitle>
-          </CardHeader>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardDescription>Registered users</CardDescription>
-            <CardTitle className="text-3xl">{users}</CardTitle>
-          </CardHeader>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardDescription>Course completions</CardDescription>
-            <CardTitle className="text-3xl">{completedCount}</CardTitle>
-          </CardHeader>
-        </Card>
-      </div>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Quick links</CardTitle>
-          <CardDescription>
-            Manage courses, review learner progress, and promote admins.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3 md:flex-row">
-          <ButtonLink href="/admin/courses">Manage courses</ButtonLink>
+      <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+        <div>
+          <h2 className="text-2xl font-semibold tracking-tight">Overview</h2>
+          <p className="mt-1 text-muted-foreground">
+            Enrolments, completions and where learners stop.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <ButtonLink href="/admin/courses" variant="outline">
+            Manage courses
+          </ButtonLink>
           <ButtonLink href="/admin/reports" variant="outline">
             View reports
           </ButtonLink>
-          <ButtonLink href="/dashboard" variant="outline">
-            Take training
-          </ButtonLink>
-        </CardContent>
-      </Card>
+        </div>
+      </div>
+
+      <OverviewStatTiles
+        learners={overview.learners}
+        admins={overview.admins}
+        activeLearners={overview.activeLearners}
+        recentCompletions={overview.recentCompletions}
+        publishedCourses={overview.publishedCourses}
+      />
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <OverviewCourseStatus courses={overview.courses} />
+        <OverviewWeeklyCompletions weeks={overview.weekly} />
+      </div>
+
+      <OverviewLessonDropOff courses={overview.courses} dropOff={overview.dropOff} />
     </div>
   );
 }

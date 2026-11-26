@@ -40,6 +40,11 @@ services:
       POSTGRES_DB: tli
       POSTGRES_USER: tli
       AUTH_URL: ${AUTH_URL:-https://tli.devinpearson.me}
+      # Toastmasters reports API used to look clubs up at registration and on the profile
+      # (src/lib/clubs.ts). Outbound HTTPS; if it's unreachable, typed club numbers are accepted.
+      TM_API_URL: ${TM_API_URL:-https://tm-api.devinpearson.me}
+      # Which training round a completion falls in is decided by its date in this time zone.
+      TLI_TIME_ZONE: ${TLI_TIME_ZONE:-UTC}
     env_file:
       - secrets.env
     read_only: true

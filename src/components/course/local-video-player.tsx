@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import videojs from "video.js";
 
+import { PlayerNotices } from "@/components/course/player-notices";
 import { useVideoProgress } from "@/components/course/use-video-progress";
 import { Progress } from "@/components/ui/progress";
 import { SEEK_BUFFER_SECONDS } from "@/lib/video-progress";
@@ -27,14 +28,21 @@ export function LocalVideoPlayer({
   onProgressUpdate,
 }: LocalVideoPlayerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const { percent, maxPositionRef, flushProgress, startTicking, stopTicking, recordTimeupdate } =
-    useVideoProgress({
-      lessonId,
-      durationSeconds,
-      initialPlayedSeconds,
-      initialMaxPosition,
-      onProgressUpdate,
-    });
+  const {
+    percent,
+    maxPositionRef,
+    flushProgress,
+    startTicking,
+    stopTicking,
+    recordTimeupdate,
+    saveProblem,
+  } = useVideoProgress({
+    lessonId,
+    durationSeconds,
+    initialPlayedSeconds,
+    initialMaxPosition,
+    onProgressUpdate,
+  });
 
   useEffect(() => {
     const container = containerRef.current;
@@ -58,6 +66,12 @@ export function LocalVideoPlayer({
       if (initialPosition > 0) {
         void player.currentTime(initialPosition);
       }
+    });
+
+    // Watch time is wall-clock time, so the video stays at normal speed: no speed menu (no
+    // `playbackRates` option above), and a rate set any other way is put back.
+    player.on("ratechange", () => {
+      if (player.playbackRate() !== 1) player.playbackRate(1);
     });
 
     player.on("play", startTicking);
@@ -123,6 +137,7 @@ export function LocalVideoPlayer({
         </div>
         <Progress value={percent} />
       </div>
+      <PlayerNotices saveProblem={saveProblem} />
     </div>
   );
 }

@@ -1,12 +1,12 @@
 import { redirect } from "next/navigation";
 
 import { ReportsAdmin } from "@/components/admin/admin-panels";
+import { requireAdmin } from "@/lib/admin";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
 export default async function AdminReportsPage() {
-  const session = await auth();
-  if (!session?.user?.id || session.user.role !== "ADMIN") redirect("/dashboard");
+  if (!(await requireAdmin(await auth()))) redirect("/dashboard");
 
   const courses = await prisma.course.findMany({
     orderBy: { title: "asc" },

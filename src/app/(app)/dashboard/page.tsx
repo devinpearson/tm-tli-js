@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { CertificateLink } from "@/components/certificates/certificate-link";
 
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button-link";
@@ -129,6 +130,13 @@ export default async function DashboardPage() {
                   <ButtonLink href={`/courses/${course.slug}`} variant="outline" className="w-full">
                     Open course
                   </ButtonLink>
+                  {status === "COMPLETED" ? (
+                    <CertificateLink
+                      courseId={course.id}
+                      userId={session.user.id}
+                      className="w-full"
+                    />
+                  ) : null}
                 </CardContent>
               </Card>
             );

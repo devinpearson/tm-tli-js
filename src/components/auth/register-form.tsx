@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { signIn } from "next-auth/react";
 import { useState } from "react";
 
+import { ClubPicker, type PickedClub } from "@/components/clubs/club-picker";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -18,19 +19,20 @@ import {
 } from "@/components/ui/select";
 import { OFFICER_ROLES } from "@/lib/constants";
 
-export function RegisterForm() {
+export function RegisterForm({ initialError = null }: { initialError?: string | null }) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(initialError);
   const [form, setForm] = useState({
     memberNumber: "",
     email: "",
     name: "",
-    clubNumber: "",
-    district: "",
     officerRole: "",
     termLabel: "",
   });
+
+  const [club, setClub] = useState<PickedClub | null>(null);
+  const [clubUnpicked, setClubUnpicked] = useState(false);
 
   function updateField(field: keyof typeof form, value: string) {
     setForm((current) => ({ ...current, [field]: value }));
@@ -38,6 +40,10 @@ export function RegisterForm() {
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
+    if (clubUnpicked) {
+      setError("Choose your club from the list, or clear the club search to register without one.");
+      return;
+    }
     setLoading(true);
     setError(null);
 
@@ -48,6 +54,9 @@ export function RegisterForm() {
         body: JSON.stringify({
           ...form,
           officerRole: form.officerRole || undefined,
+          // The server looks the club up and fills in its district, division and area.
+          clubNumber: club?.clubNumber ?? "",
+          district: club?.district ?? "",
         }),
       });
 
@@ -64,11 +73,13 @@ export function RegisterForm() {
       });
 
       if (result?.error) {
-        router.push("/login?verify=1");
+        // The registration is saved but no email went out (for example, too many requests): send
+        // them to the login form to ask for the link again, rather than saying to check email.
+        router.push(result.error === "RateLimit" ? "/login?error=RateLimit" : "/login");
         return;
       }
 
-      router.push("/login?verify=1");
+      router.push("/login?verify=1&registered=1");
     } catch {
       setError("Something went wrong. Please try again.");
     } finally {
@@ -115,23 +126,12 @@ export function RegisterForm() {
               onChange={(event) => updateField("email", event.target.value)}
             />
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="clubNumber">Club number</Label>
-            <Input
-              id="clubNumber"
-              value={form.clubNumber}
-              onChange={(event) => updateField("clubNumber", event.target.value)}
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="district">District</Label>
-            <Input
-              id="district"
-              value={form.district}
-              onChange={(event) => updateField("district", event.target.value)}
-              placeholder="e.g. 74"
-            />
-          </div>
+          <ClubPicker
+            id="club"
+            value={club}
+            onChange={setClub}
+            onUnpickedTextChange={setClubUnpicked}
+          />
           <div className="space-y-2">
             <Label>Officer role</Label>
             <Select
