@@ -12,7 +12,7 @@ export async function signInWithMagicLink(page: Page, email: string) {
   await page.goto("/login");
   await page.getByLabel("Email").fill(email);
   await page.getByRole("button", { name: "Send magic link" }).click();
-  await expect(page.getByText("Check your email.")).toBeVisible();
+  await expect(page.getByText("Check your email", { exact: true })).toBeVisible();
   const link = magicLink(await waitForEmail(email, { since, subject: /sign in/i }));
   await page.goto(link);
   await expect(page).toHaveURL((url) => url.pathname === "/dashboard");

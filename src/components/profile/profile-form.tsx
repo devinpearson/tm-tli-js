@@ -17,6 +17,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { OFFICER_ROLES } from "@/lib/constants";
+import { toastmastersYear } from "@/lib/toastmasters-year";
 
 type Profile = {
   memberNumber: string;
@@ -176,6 +177,7 @@ export function ProfileForm() {
               <Label htmlFor="termLabel">Term</Label>
               <Input
                 id="termLabel"
+                placeholder={toastmastersYear()}
                 value={profile.termLabel}
                 onChange={(event) => setProfile({ ...profile, termLabel: event.target.value })}
               />

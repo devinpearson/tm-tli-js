@@ -42,9 +42,9 @@ test("a new learner registers, completes a course and gets a certificate anyone 
     await page.getByRole("button", { name: "Register and send magic link" }).click();
 
     await expect(page).toHaveURL(/\/login\?verify=1&registered=1/);
-    await expect(
-      page.getByText(/Check your email for a link to confirm your address/),
-    ).toBeVisible();
+    await expect(page.getByText("Confirm your email", { exact: true })).toBeVisible();
+    await expect(page.getByText(`We sent a link to ${email}.`)).toBeVisible();
+    await expect(page.getByText(/Open it to confirm your address/)).toBeVisible();
 
     const confirmation = await waitForEmail(email, { since, subject: /^Confirm your/ });
     await page.goto(magicLink(confirmation));
@@ -86,11 +86,14 @@ test("a new learner registers, completes a course and gets a certificate anyone 
     await page.getByRole("radio", { name: "The President" }).check();
     await page.getByRole("button", { name: "Submit answers" }).click();
     await expect(page.getByRole("heading", { name: "Passed: 100%" })).toBeVisible();
+    // The quiz is the last lesson: it points at the attestation instead of leaving a dead end.
+    await expect(page.getByText("One last step")).toBeVisible();
   });
 
   let certificatePath = "";
   await test.step("attest and see the course completed", async () => {
-    await page.goto(`/courses/${course.slug}`);
+    await page.getByRole("link", { name: "Confirm and finish" }).click();
+    await expect(page).toHaveURL(new RegExp(`/courses/${course.slug}#attestation$`));
     await page.getByRole("checkbox", { name: "I agree to the statement above." }).check();
     await page.getByRole("button", { name: "Complete course" }).click();
     // The form reloads the page, which then shows the completion (the badge beside the title).

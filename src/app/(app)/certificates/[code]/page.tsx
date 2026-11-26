@@ -7,6 +7,7 @@ import {
   CertificatePrintStyles,
 } from "@/components/certificates/certificate-document";
 import { PrintButton } from "@/components/certificates/print-button";
+import { ShareButton } from "@/components/certificates/share-button";
 import { ButtonLink, ExternalButtonLink } from "@/components/ui/button-link";
 import { auth } from "@/lib/auth";
 import { buildCertificateContent, getAppOrigin, getOwnCertificate } from "@/lib/certificates";
@@ -47,6 +48,10 @@ export default async function CertificatePage({ params }: { params: Promise<{ co
             <Download className="size-4" />
             Download PDF
           </ExternalButtonLink>
+          <ShareButton
+            url={content.verifyUrl}
+            text={`I completed "${content.courseTitle}" on TLI Training. Check my certificate:`}
+          />
           <PrintButton />
         </div>
       </div>

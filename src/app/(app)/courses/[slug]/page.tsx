@@ -28,7 +28,12 @@ import {
   mapLessonProgress,
 } from "@/lib/queries";
 import { forWhomLabel } from "@/lib/recommendations";
-import { getRetakeRound } from "@/lib/training-rounds";
+import {
+  formatRoundDate,
+  getCurrentRound,
+  getRetakeRound,
+  getRoundForCompletion,
+} from "@/lib/training-rounds";
 
 export default async function CoursePage({ params }: { params: Promise<{ slug: string }> }) {
   const session = await auth();
@@ -53,11 +58,16 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
   // Completed stays completed: Completed and 100%, even if the course gained a lesson since.
   const state = getLearnerCourseState(course, courseProgress, lessonProgressMap);
   const { status, percent, completedAt } = state;
+  const completedRound =
+    course.officerTraining && completedAt
+      ? await getRoundForCompletion(new Date(completedAt))
+      : null;
   const continueLesson = getContinueTarget(course, courseProgress, lessonProgressMap);
   // What's still needed to complete it, in the learner's words (empty once completed).
   const outstanding = getOutstandingRequirements(course, lessonProgressMap, courseProgress);
   // Officer training counts per round: offer to start again once a new round has begun.
   const retakeRound = preview ? null : await getRetakeRound(session.user.id, course.id);
+  const currentRoundNow = course.officerTraining ? await getCurrentRound() : null;
   const lessonsCompleteExceptAttestation = outstanding.every((item) => item.kind === "attestation");
   const showAttestation =
     !preview &&
@@ -78,6 +88,25 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
         <p className="text-sm text-muted-foreground">
           Estimated {getEstimatedDurationLabel(course)} · {forWhomLabel(course.targetRoles)}
         </p>
+        {/* "Did it count?": which round this course counts for, or which round it counted for. */}
+        {course.officerTraining && !preview ? (
+          <p className="text-sm">
+            {completedAt ? (
+              completedRound ? (
+                <>Counted as officer training for {completedRound.name}.</>
+              ) : (
+                <>Completed outside a training round, so it didn't count for one.</>
+              )
+            ) : currentRoundNow ? (
+              <>
+                Counts as officer training for {currentRoundNow.name} if you finish by{" "}
+                {formatRoundDate(currentRoundNow.endsOn)}.
+              </>
+            ) : (
+              <>Counts as officer training when finished during a training round.</>
+            )}
+          </p>
+        ) : null}
         <div className="space-y-2">
           <div className="flex justify-between text-sm">
             <span className="text-muted-foreground">Overall progress</span>

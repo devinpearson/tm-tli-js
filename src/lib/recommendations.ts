@@ -37,9 +37,22 @@ export function forWhomLabel(targetRoles: readonly string[]): string {
   return targetRoles.length === 0 ? "For everyone" : `For ${formatTargetRoles(targetRoles)}`;
 }
 
-/** True when the course names the learner's role. A course for everyone recommends nothing. */
-export function isRecommendedFor(targetRoles: readonly string[], officerRole: string | null) {
-  return !!officerRole && targetRoles.includes(officerRole);
+/** The seven club officer roles (the first seven of OFFICER_ROLES, as in training-rounds.ts). */
+const CLUB_ROLES = new Set<string>(OFFICER_ROLES.slice(0, 7));
+
+/**
+ * True when the course is for the learner: it names their role, or it's officer training meant
+ * for every club officer (no target roles) and they hold a club officer role. Other courses for
+ * everyone stay under "Other courses".
+ */
+export function isRecommendedFor(
+  targetRoles: readonly string[],
+  officerRole: string | null,
+  officerTraining = false,
+) {
+  if (!officerRole) return false;
+  if (targetRoles.includes(officerRole)) return true;
+  return targetRoles.length === 0 && officerTraining && CLUB_ROLES.has(officerRole);
 }
 
 /**
@@ -50,11 +63,13 @@ export function groupByRole<T>(
   items: readonly T[],
   officerRole: string | null,
   targetRolesOf: (item: T) => readonly string[],
+  officerTrainingOf: (item: T) => boolean = () => false,
 ): { recommended: T[]; others: T[] } {
   const recommended: T[] = [];
   const others: T[] = [];
   for (const item of items) {
-    (isRecommendedFor(targetRolesOf(item), officerRole) ? recommended : others).push(item);
+    const forThem = isRecommendedFor(targetRolesOf(item), officerRole, officerTrainingOf(item));
+    (forThem ? recommended : others).push(item);
   }
   return { recommended, others };
 }

@@ -97,7 +97,12 @@ export async function getLearnerCourses(userId: string) {
   return {
     officerRole,
     lessonProgressMap,
-    ...groupByRole(items, officerRole, (item) => item.course.targetRoles),
+    ...groupByRole(
+      items,
+      officerRole,
+      (item) => item.course.targetRoles,
+      (item) => item.course.officerTraining,
+    ),
   };
 }
 

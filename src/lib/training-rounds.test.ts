@@ -8,6 +8,7 @@ import {
   clubReportCsv,
   csvCell,
   currentRound,
+  daysLeftInRound,
   defaultReportRound,
   filterClubs,
   filterOptions,
@@ -16,6 +17,7 @@ import {
   parseDateKey,
   type ReportCompletion,
   type RoundDates,
+  roundEndsLabel,
   roundForCompletion,
   roundStatus,
   summarizeClubs,
@@ -367,5 +369,37 @@ describe("canRetake", () => {
     const late = { ...base, completionDates: [new Date("2026-06-30T23:00:00Z")] };
     expect(canRetake({ ...late, timeZone: "UTC" })).toBe(true);
     expect(canRetake({ ...late, timeZone: "Africa/Johannesburg" })).toBe(false);
+  });
+});
+
+describe("round end wording", () => {
+  const round = {
+    id: "r",
+    name: "Nov–Feb",
+    startsOn: new Date("2026-11-01T00:00:00Z"),
+    endsOn: new Date("2027-02-28T00:00:00Z"),
+  };
+
+  test("counts today as an open day", () => {
+    expect(daysLeftInRound(round, new Date("2027-02-28T10:00:00Z"))).toBe(1);
+    expect(daysLeftInRound(round, new Date("2027-02-27T10:00:00Z"))).toBe(2);
+    expect(daysLeftInRound(round, new Date("2026-11-26T10:00:00Z"))).toBe(95);
+    expect(daysLeftInRound(round, new Date("2027-03-02T10:00:00Z"))).toBe(0);
+  });
+
+  test("uses the district's time zone for 'today'", () => {
+    // 23:30 UTC on 27 Feb is already 28 Feb in Johannesburg (UTC+2).
+    const lateEvening = new Date("2027-02-27T23:30:00Z");
+    expect(daysLeftInRound(round, lateEvening, "UTC")).toBe(2);
+    expect(daysLeftInRound(round, lateEvening, "Africa/Johannesburg")).toBe(1);
+  });
+
+  test("reads naturally", () => {
+    expect(roundEndsLabel(round, new Date("2027-02-26T10:00:00Z"))).toBe(
+      "ends 28 February 2027 · 3 days left",
+    );
+    expect(roundEndsLabel(round, new Date("2027-02-28T10:00:00Z"))).toBe(
+      "ends 28 February 2027 · last day today",
+    );
   });
 });

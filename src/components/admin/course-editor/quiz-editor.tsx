@@ -310,10 +310,16 @@ function QuestionEditor({
           id={`${question.id}-explanation`}
           value={draft.explanation}
           rows={2}
-          placeholder="Shown to learners after they answer, e.g. where the rule comes from"
+          placeholder="e.g. where the rule comes from, or why it matters"
+          aria-describedby={`${question.id}-explanation-hint`}
           onChange={(event) => setDraft({ ...draft, explanation: event.target.value })}
           onBlur={() => save()}
         />
+        <p id={`${question.id}-explanation-hint`} className="text-xs text-muted-foreground">
+          Learners see this after every attempt, including ones they fail, while the correct options
+          stay hidden until they pass. Explain the idea without naming the right option, or it gives
+          the answer away.
+        </p>
       </div>
       {problem ? <p className="text-xs text-destructive">Not saved yet: {problem}</p> : null}
       <div className="flex flex-wrap gap-2">

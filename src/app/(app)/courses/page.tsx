@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-
+import { OfficerTrainingTag } from "@/components/course/officer-training-tag";
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button-link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -79,6 +79,7 @@ function CourseCard({ item }: { item: Item }) {
             <CardTitle>{course.title}</CardTitle>
             <CardDescription>
               {getEstimatedDurationLabel(course)} estimated · {forWhomLabel(course.targetRoles)}
+              <OfficerTrainingTag officerTraining={course.officerTraining} />
             </CardDescription>
           </div>
           <Badge variant={state.completed ? "default" : "secondary"}>

@@ -2,6 +2,8 @@ import type { LessonProgress } from "@prisma/client";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { CertificateLink } from "@/components/certificates/certificate-link";
+import { OfficerTrainingTag } from "@/components/course/officer-training-tag";
+import { RoundBanner } from "@/components/course/round-banner";
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button-link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -16,6 +18,7 @@ import {
 } from "@/lib/courses";
 import { getLearnerCourses, type LearnerCourses } from "@/lib/queries";
 import { forWhomLabel } from "@/lib/recommendations";
+import { getCurrentRound, getTimeZone } from "@/lib/training-rounds";
 
 type Item = LearnerCourses["others"][number];
 
@@ -32,6 +35,8 @@ export default async function DashboardPage() {
     moduleTitle: string;
     percent: number;
     href: string;
+    /** Nothing done in this course yet: "Start here" rather than "Continue". */
+    fresh: boolean;
   } | null = null;
 
   // A course the learner has started comes first, then recommended courses, then the rest.
@@ -53,27 +58,41 @@ export default async function DashboardPage() {
       moduleTitle,
       percent: computeCoursePercent(course, lessonProgressMap),
       href: `/courses/${course.slug}/lessons/${lesson.id}`,
+      fresh:
+        state.status === "NOT_STARTED" && computeCoursePercent(course, lessonProgressMap) === 0,
     };
     break;
   }
 
   const noCourses = recommended.length === 0 && others.length === 0;
+  // First visit: nothing started anywhere yet, so "welcome back" would be wrong.
+  const returning =
+    lessonProgressMap.size > 0 || ordered.some((item) => item.state.status !== "NOT_STARTED");
+  const firstName = session.user.name?.split(" ")[0];
+  const round = await getCurrentRound();
 
   return (
     <div className="space-y-6">
       <div>
         <h2 className="text-2xl font-semibold tracking-tight">
-          Welcome back{session.user.name ? `, ${session.user.name.split(" ")[0]}` : ""}
+          {returning ? "Welcome back" : "Welcome"}
+          {firstName ? `, ${firstName}` : ""}
         </h2>
         <p className="mt-1 text-muted-foreground">
-          Continue your Toastmasters leadership training.
+          {returning
+            ? "Continue your Toastmasters leadership training."
+            : "Your Toastmasters leadership training starts here. Each course takes a few minutes at a time, and your progress is saved as you go."}
         </p>
       </div>
+
+      {round ? <RoundBanner round={round} timeZone={getTimeZone()} /> : null}
 
       {continueCard ? (
         <Card className="border-primary/30 bg-primary/5">
           <CardHeader>
-            <CardTitle>Continue where you left off</CardTitle>
+            <CardTitle>
+              {continueCard.fresh ? "Start here" : "Continue where you left off"}
+            </CardTitle>
             <CardDescription>
               {continueCard.courseTitle} · {continueCard.moduleTitle}
             </CardDescription>
@@ -90,7 +109,7 @@ export default async function DashboardPage() {
               </div>
             </div>
             <ButtonLink href={continueCard.href} className="w-full">
-              Continue
+              {continueCard.fresh ? "Start" : "Continue"}
             </ButtonLink>
           </CardContent>
         </Card>
@@ -112,7 +131,9 @@ export default async function DashboardPage() {
             <h3 id="recommended-heading" className="text-lg font-semibold">
               Recommended for your role
             </h3>
-            <p className="text-sm text-muted-foreground">Courses for {officerRole}.</p>
+            <p className="text-sm text-muted-foreground">
+              Courses for {officerRole}, and officer training for every club officer.
+            </p>
           </div>
           {recommended.map((item) => (
             <CourseCard
@@ -176,6 +197,7 @@ function CourseCard({
             <CardTitle className="text-lg">{course.title}</CardTitle>
             <CardDescription>
               {getEstimatedDurationLabel(course)} estimated · {forWhomLabel(course.targetRoles)}
+              <OfficerTrainingTag officerTraining={course.officerTraining} />
             </CardDescription>
           </div>
           <Badge variant={state.completed ? "default" : "secondary"}>

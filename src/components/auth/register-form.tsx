@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { signIn } from "next-auth/react";
 import { useState } from "react";
-
+import { SENT_TO_KEY } from "@/components/auth/login-form";
 import { ClubPicker, type PickedClub } from "@/components/clubs/club-picker";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/select";
 import { OFFICER_ROLES } from "@/lib/constants";
 import { CONSENT_REQUIRED_MESSAGE } from "@/lib/legal";
+import { toastmastersYear } from "@/lib/toastmasters-year";
 
 export function RegisterForm({ initialError = null }: { initialError?: string | null }) {
   const router = useRouter();
@@ -87,6 +88,12 @@ export function RegisterForm({ initialError = null }: { initialError?: string | 
         return;
       }
 
+      // The confirmation screen shows the address from here (not from the URL).
+      try {
+        sessionStorage.setItem(SENT_TO_KEY, form.email.toLowerCase());
+      } catch {
+        // Storage blocked: the screen just won't show the address.
+      }
       router.push("/login?verify=1&registered=1");
     } catch {
       setError("Something went wrong. Please try again.");
@@ -166,7 +173,7 @@ export function RegisterForm({ initialError = null }: { initialError?: string | 
               id="termLabel"
               value={form.termLabel}
               onChange={(event) => updateField("termLabel", event.target.value)}
-              placeholder="2025-2026"
+              placeholder={toastmastersYear()}
             />
           </div>
           <div className="flex items-start gap-3">

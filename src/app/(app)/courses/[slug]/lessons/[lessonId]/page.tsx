@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
 import { PreviewBanner } from "@/components/admin/course-editor/preview-banner";
+import { FinishCourseCard } from "@/components/course/finish-course-card";
 import {
   LessonOutlineSheet,
   LessonOutlineSidebar,
@@ -23,6 +24,7 @@ import {
   getLearnerCourseState,
   getLockedLessonIds,
   getNextLesson,
+  getOutstandingRequirements,
   isLessonComplete,
   readingTimeSeconds,
   withoutReadingText,
@@ -69,7 +71,12 @@ export default async function LessonPage({
   // Someone who has completed the course isn't held back by lessons added afterwards.
   const completed = await prisma.courseProgress.findUnique({
     where: { userId_courseId: { userId: session.user.id, courseId: course.id } },
-    select: { status: true, completedAt: true },
+    select: {
+      status: true,
+      completedAt: true,
+      totalPlayedSeconds: true,
+      attestation: { select: { id: true } },
+    },
   });
   // Completed stays completed: 100% once the course is completed.
   const coursePercent = getLearnerCourseState(course, completed, lessonProgressMap).percent;
@@ -238,6 +245,15 @@ export default async function LessonPage({
             title={nextLesson?.title}
             locked={nextLesson ? lockedIds.has(nextLesson.id) : false}
           />
+          {/* The last lesson: point at what finishes the course, usually the attestation, so
+              nobody leaves thinking they're done. */}
+          {!nextLesson && !preview ? (
+            <FinishCourseCard
+              courseSlug={course.slug}
+              courseComplete={courseComplete}
+              outstanding={getOutstandingRequirements(course, lessonProgressMap, completed)}
+            />
+          ) : null}
         </div>
 
         <aside aria-labelledby="course-lessons-heading">

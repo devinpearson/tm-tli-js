@@ -355,7 +355,95 @@ profile, club search, the reminder cron, rounds and clubs admin, and the course 
   route handlers and libraries; `src/instrumentation.ts` logs unhandled server errors with their
   digest; sign-in email failures are logged without the address or link. Left: `src/lib/email.ts`
   still prints whole emails with `console.log` when `EMAIL_SERVER` is unset (deploy/README.md,
-  "Logs").
+  "Logs"). Since fixed: production prints whole emails only with `EMAIL_LOG_BODIES=true`.
+
+## Wave 6: from the persona walk-through (26 November 2026)
+
+Three personas used the app in the browser with realistic demo data (two Durban clubs in Area
+D01, a current round, a Treasurer course with a video, a reading and a quiz), and three persona
+agents described what each would expect before seeing it:
+
+- **Thandi**, a newly elected Club Treasurer, on her phone: registers from a WhatsApp link,
+  completes her course in short bursts, wants to know her training counted.
+- **Sipho**, Area Director for five clubs (an ordinary learner account): wants to know which of
+  his clubs are short of trained officers, and to nudge them before the round ends.
+- **Priya**, the district training lead (admin): answers "how many clubs have 4 of 7 trained?"
+  for the District Director, credits in-person training, prepares next year's courses.
+
+What worked well: club search at registration, consent, the recommended course for the role,
+the course's "what's left" list, lesson locking and unlocking in place, quiz feedback, the
+certificate naming the round, the Clubs report's per-role view, and the phone layout throughout.
+
+### 6.1 Quick fixes for learners (S each) — done 26 November 2026
+
+1. **Dead end after the last lesson.** When the final lesson is done there is no "Up next" and
+   no prompt to confirm the attestation; a learner can leave thinking they've finished. Point the
+   last lesson at the attestation ("Finish: confirm and get your certificate").
+2. **First visit reads as a return.** The dashboard says "Welcome back" and "Continue where you
+   left off" at 0% on someone's first visit. Use "Welcome, <first name>" and "Start here".
+3. **Courses for everyone are filed under "Other courses".** A course with no target roles that
+   counts for officer training applies to every officer, so it belongs with the recommended ones.
+4. **"Did it count?"** Nothing says a course counts for the current round or when the round ends.
+   Show "Counts for officer training in <round> (ends <date>)" on officer-training courses and
+   their completion, and the current round with its end date on the dashboard.
+5. **Stale term placeholder.** Registration suggests "2025-2026" in November 2026; derive it from
+   the Toastmasters year (July–June).
+6. **After registering**, the screen is titled "Sign in" and doesn't show the address the link
+   went to. Show it, with "Wrong address? Register again" and "Not there? Check spam".
+7. **Quiz explanations give answers away** after a failed attempt, under a note promising the
+   answers appear only after passing. Tell authors in the editor that explanations are shown
+   after every attempt.
+8. **Sharing a certificate**: officers send it to their President on WhatsApp. Add a Share
+   button (the phone's share sheet) beside Download PDF.
+
+### 6.2 Area and Division Director views (L)
+
+Sipho is sent back to his dashboard from /admin/clubs; the only way to see his clubs is full
+admin, which also lets him edit courses, promote users and read the audit log. Give admins a way
+to assign a person as Area or Division Director of a district/division/area (or derive it from
+the Toastmasters leadership data), and give them a read-only view of the Clubs report and
+officer roster for their scope only: no other areas' names, no quiz scores, no admin tools.
+
+### 6.3 Clubs report that shows who to chase (M)
+
+- List every club in the scope, including clubs with nobody trained yet (from the reports API's
+  club list for the district), not only clubs with a completion.
+- Per role: trained, in progress (registered and started), registered, or not registered; "needs
+  N more" and "at risk" (0–3 of 7) first.
+- A "Remind outstanding officers" action per club: an email to registered officers who haven't
+  finished, rate-limited and logged, plus a copyable WhatsApp message.
+
+### 6.4 Club officers see their own club (M)
+
+A Club President wants to see which of their seven officers have finished this round (names and
+done / not done only, no scores) and how many more the club needs.
+
+### 6.5 In-person training and official records (M–L)
+
+Officers trained at a TLI event must be credited without redoing the videos: an admin marks a
+person (or uploads an attendance list) as trained for a round, with a reason, audited. Export a
+reconciliation list to compare with the official Toastmasters record.
+
+### 6.6 Round status on the admin overview (S)
+
+The overview shows enrolments and completions but not the question asked every month: clubs at
+4 of 7 this round, clubs at risk, and days left in the round.
+
+### 6.7 Users admin at district scale (M)
+
+No search or paging (it lists everyone), club numbers without names, and no page for one person
+(their training history, correcting club or role after club elections, merging duplicates).
+
+### 6.8 Course preparation for the next round (M each)
+
+Duplicate a course (with its quizzes and role targets) for next year; shared modules across role
+courses; scheduled publish and unpublish; a round-end snapshot with a one-page summary export.
+
+### 6.9 Smaller items
+
+- More than one officer role per person (small clubs double up), and both roles counted.
+- A video's length and approximate data use on the lesson page, for people on mobile data.
+- A district-leader track: Area and Division Directors' own training rolled up for the 85% target.
 
 ## Suggested order
 

@@ -60,6 +60,27 @@ describe("groupByRole", () => {
     expect(isRecommendedFor([], "Club Treasurer")).toBe(false);
   });
 
+  test("officer training for every club officer is recommended to club officers only", () => {
+    expect(isRecommendedFor([], "Club Treasurer", true)).toBe(true);
+    expect(isRecommendedFor([], "Sergeant at Arms", true)).toBe(true);
+    expect(isRecommendedFor([], "Area Director", true)).toBe(false);
+    expect(isRecommendedFor([], "Other", true)).toBe(false);
+    expect(isRecommendedFor([], null, true)).toBe(false);
+    const items = [
+      { id: "general", targetRoles: [] as string[], officer: false },
+      { id: "all-officers", targetRoles: [] as string[], officer: true },
+      { id: "treasurer", targetRoles: ["Club Treasurer"], officer: true },
+    ];
+    const grouped = groupByRole(
+      items,
+      "Club Treasurer",
+      (i) => i.targetRoles,
+      (i) => i.officer,
+    );
+    expect(ids(grouped.recommended)).toEqual(["all-officers", "treasurer"]);
+    expect(ids(grouped.others)).toEqual(["general"]);
+  });
+
   test("with no role set, nothing is recommended and everything is still listed", () => {
     const grouped = groupByRole(courses, null, roles);
     expect(grouped.recommended).toEqual([]);

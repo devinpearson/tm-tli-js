@@ -57,6 +57,9 @@ const nextConfig: NextConfig = {
   output: process.env.NEXT_OUTPUT === "standalone" ? "standalone" : undefined,
   // The e2e server (e2e/serve.sh) builds into .next-e2e, beside the dev server's .next.
   distDir: process.env.NEXT_DIST_DIR || ".next",
+  // Development only: let the dev server answer pages opened at 127.0.0.1 too (Next blocks its
+  // dev resources for origins other than localhost, which leaves those pages without JavaScript).
+  allowedDevOrigins: ["127.0.0.1"],
   async headers() {
     return [{ source: "/(.*)", headers: securityHeaders }];
   },

@@ -412,6 +412,56 @@ async function db() {
   return (await import("@/lib/prisma")).prisma;
 }
 
+/** "28 February 2027": a round's calendar date, as learners read it. */
+export function formatRoundDate(date: Date): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(date);
+}
+
+/**
+ * Whole days left in a round, counting today as a day it's open (so the last day is "1 day left").
+ * Dates are compared as calendar days in `timeZone`.
+ */
+export function daysLeftInRound(
+  round: RoundDates,
+  now: Date = new Date(),
+  timeZone: string = DEFAULT_TIME_ZONE,
+): number {
+  const today = parseDateKey(localDateKey(now, timeZone));
+  if (!today) return 0;
+  const end = Date.UTC(
+    round.endsOn.getUTCFullYear(),
+    round.endsOn.getUTCMonth(),
+    round.endsOn.getUTCDate(),
+  );
+  return Math.max(0, Math.round((end - today.getTime()) / 86_400_000) + 1);
+}
+
+/** "ends 28 February 2027 · 94 days left" (or "last day today"). */
+export function roundEndsLabel(
+  round: RoundDates,
+  now: Date = new Date(),
+  timeZone: string = DEFAULT_TIME_ZONE,
+): string {
+  const days = daysLeftInRound(round, now, timeZone);
+  const left = days <= 1 ? "last day today" : `${days} days left`;
+  return `ends ${formatRoundDate(round.endsOn)} · ${left}`;
+}
+
+/** The training round open today, in the district's time zone (TLI_TIME_ZONE), or null. */
+export async function getCurrentRound() {
+  return currentRound(await listRounds(), new Date(), getTimeZone());
+}
+
+/** The round a completion counted for, or null when it fell outside every round. */
+export async function getRoundForCompletion(completedAt: Date) {
+  return roundForCompletion(await listRounds(), completedAt, getTimeZone());
+}
+
 export async function listRounds() {
   const prisma = await db();
   return prisma.trainingRound.findMany({ orderBy: { startsOn: "desc" } });
