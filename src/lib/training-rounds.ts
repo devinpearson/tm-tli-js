@@ -201,6 +201,11 @@ export type ReportCompletion = {
   officerRole: string | null;
   courseTitle: string;
   completedAt: Date;
+  /**
+   * Set when this isn't a course completion but an admin's TrainingCredit (training done in
+   * person, src/lib/training-credits.ts); courseTitle is then a label only.
+   */
+  credit?: { reason: string };
 };
 
 export type TrainedPerson = {
@@ -209,8 +214,28 @@ export type TrainedPerson = {
   memberNumber: string;
   /** The role from their most recent completion in the round. */
   officerRole: string | null;
+  /** Officer-training courses finished online this round; empty when only credited in person. */
   courses: string[];
   lastCompletedAt: Date;
+  /** Reasons of in-person training credits this round (TrainingCredit); absent or empty if none. */
+  inPerson?: string[];
+};
+
+export type TrainingMethod = "online" | "in_person" | "both";
+
+/** How someone was trained this round: TLI's courses, credited in person, or both. */
+export function trainingMethod(
+  person: Pick<TrainedPerson, "courses" | "inPerson">,
+): TrainingMethod {
+  const inPerson = (person.inPerson?.length ?? 0) > 0;
+  if (!inPerson) return "online";
+  return person.courses.length > 0 ? "both" : "in_person";
+}
+
+export const TRAINING_METHOD_LABELS: Record<TrainingMethod, string> = {
+  online: "Online",
+  in_person: "In person",
+  both: "Online and in person",
 };
 
 export type ClubRow = {
@@ -235,6 +260,8 @@ export type ClubRow = {
  * - A person counts once per club per round, whatever number of officer-training courses they
  *   finished, under the role of their most recent completion in the round.
  * - A role is covered when at least one person holds it; the goal is met with four roles.
+ * - In-person training credits (entries with `credit`) count exactly like completions; their
+ *   reasons go in `inPerson` rather than `courses`.
  */
 export function buildClubReport(completions: ReportCompletion[]): ClubRow[] {
   const sorted = [...completions].sort((a, b) => a.completedAt.getTime() - b.completedAt.getTime());
@@ -249,23 +276,26 @@ export function buildClubReport(completions: ReportCompletion[]): ClubRow[] {
     }
     club.latest = completion;
 
-    const person = club.people.get(completion.userId);
+    let person = club.people.get(completion.userId);
     if (person) {
       person.officerRole = completion.officerRole;
       person.name = completion.name;
       person.lastCompletedAt = completion.completedAt;
-      if (!person.courses.includes(completion.courseTitle)) {
-        person.courses.push(completion.courseTitle);
-      }
     } else {
-      club.people.set(completion.userId, {
+      person = {
         userId: completion.userId,
         name: completion.name,
         memberNumber: completion.memberNumber,
         officerRole: completion.officerRole,
-        courses: [completion.courseTitle],
+        courses: [],
         lastCompletedAt: completion.completedAt,
-      });
+      };
+      club.people.set(completion.userId, person);
+    }
+    if (completion.credit) {
+      person.inPerson = [...(person.inPerson ?? []), completion.credit.reason];
+    } else if (!person.courses.includes(completion.courseTitle)) {
+      person.courses.push(completion.courseTitle);
     }
   }
 

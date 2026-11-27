@@ -1,4 +1,4 @@
-import { Award, BookOpen, Home, Shield, User, Users } from "lucide-react";
+import { Award, BookOpen, Flag, Home, Shield, User, Users } from "lucide-react";
 import Link from "next/link";
 
 import { cn } from "@/lib/utils";
@@ -14,19 +14,21 @@ export function SidebarNav({
   pathname,
   isAdmin,
   leaderLabel = null,
+  showClub = false,
 }: {
   pathname: string;
   isAdmin: boolean;
   /** "My area", "My division" or "Leadership" for people with leader access, else null. */
   leaderLabel?: string | null;
+  /** "My club", for club officers (not in the bottom nav, which is full). */
+  showClub?: boolean;
 }) {
-  const links = leaderLabel
-    ? [
-        ...learnerLinks.slice(0, 3),
-        { href: "/leader", label: leaderLabel, icon: Users },
-        learnerLinks[3],
-      ]
-    : learnerLinks;
+  const links = [
+    ...learnerLinks.slice(0, 3),
+    ...(showClub ? [{ href: "/club", label: "My club", icon: Flag }] : []),
+    ...(leaderLabel ? [{ href: "/leader", label: leaderLabel, icon: Users }] : []),
+    learnerLinks[3],
+  ];
   return (
     <nav className="hidden md:flex md:w-64 md:flex-col md:border-r md:bg-muted/30 md:px-4 md:py-6">
       <div className="mb-8 px-2">

@@ -29,13 +29,26 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   }
 }
 
-/** Deleting a round only removes its dates; completions are kept and still show in other reports. */
+/**
+ * Deleting a round only removes its dates; completions are kept and still show in other reports.
+ * A round with in-person training credits is refused (409) until they're removed, so audited
+ * credits never disappear with it.
+ */
 export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   if (!(await requireAdmin(await auth()))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   const { id } = await params;
+  const credits = await prisma.trainingCredit.count({ where: { roundId: id } });
+  if (credits > 0) {
+    return NextResponse.json(
+      {
+        error: `This round has ${credits} in-person training credit${credits === 1 ? "" : "s"}. Remove them from each person's page before deleting the round.`,
+      },
+      { status: 409 },
+    );
+  }
   const { count } = await prisma.trainingRound.deleteMany({ where: { id } });
   if (count === 0) {
     return NextResponse.json({ error: "That round no longer exists." }, { status: 404 });

@@ -15,11 +15,14 @@ export function LearnerShell({
   children,
   title,
   leaderNav = null,
+  clubNav = false,
 }: {
   children: React.ReactNode;
   title?: string;
   /** The "My area" / "My division" item, for people with leader access; null hides it. */
   leaderNav?: LeaderNav;
+  /** The "My club" sidebar item, for club officers. Phones reach it from the dashboard card. */
+  clubNav?: boolean;
 }) {
   const pathname = usePathname();
   const { data: session } = useSession();
@@ -27,7 +30,12 @@ export function LearnerShell({
 
   return (
     <div className="flex min-h-dvh flex-col md:flex-row">
-      <SidebarNav pathname={pathname} isAdmin={isAdmin} leaderLabel={leaderNav?.label ?? null} />
+      <SidebarNav
+        pathname={pathname}
+        isAdmin={isAdmin}
+        leaderLabel={leaderNav?.label ?? null}
+        showClub={clubNav}
+      />
       <div className="flex min-h-dvh flex-1 flex-col">
         <header className="sticky top-0 z-30 border-b bg-background/95 backdrop-blur">
           <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4">

@@ -8,6 +8,8 @@ import {
   ClubReportSummary,
   OfficialListNotice,
 } from "@/components/admin/club-report";
+import { ButtonLink, ExternalButtonLink } from "@/components/ui/button-link";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireAdmin } from "@/lib/admin";
 import { auth } from "@/lib/auth";
 import { getAppOrigin } from "@/lib/certificates";
@@ -64,6 +66,9 @@ export default async function AdminClubsPage({
     area: first(query.area),
   };
   const visible = filterClubs(rows, filters);
+  const reconciliationParams = new URLSearchParams(
+    Object.entries(filters).filter(([, value]) => value),
+  );
   const now = new Date();
   const [reminders, origin] = await Promise.all([loadLastClubReminders(round.id), getAppOrigin()]);
   const items: ClubReportItem[] = visible.map((club) => ({
@@ -123,6 +128,13 @@ export default async function AdminClubsPage({
             and it lags by a day or more.
           </li>
           <li>
+            "Trained (in person)" means an admin credited the officer with training done outside
+            TLI's courses, such as at a TLI event, under Users or{" "}
+            <Link href="/admin/clubs/attendance">from an attendance list</Link>. A credit counts
+            exactly like finishing an officer-training course in the round, for the club and role
+            recorded on it, and credited officers aren't reminded.
+          </li>
+          <li>
             "Remind outstanding officers" emails the club's registered officers who haven't
             finished, except anyone who turned reminder emails off, at most once every{" "}
             {CLUB_REMINDER_INTERVAL_DAYS} days per club. The WhatsApp message uses first names only.
@@ -130,6 +142,35 @@ export default async function AdminClubsPage({
         </ul>
       </details>
       <ClubReportFilters rounds={roundOptions} filters={filters} options={filterOptions(rows)} />
+      <Card>
+        <CardHeader>
+          <CardTitle>Compare with Toastmasters</CardTitle>
+          <CardDescription>
+            For this round and these filters: per club, TLI's officers trained online and in person
+            against Toastmasters' count, with the difference; or every trained officer with their
+            member number, to submit to Toastmasters.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-2 md:flex-row">
+          <ExternalButtonLink
+            href={`/api/admin/clubs/reconciliation?${reconciliationParams.toString()}`}
+            variant="outline"
+            className="w-full md:w-auto"
+          >
+            Reconciliation CSV
+          </ExternalButtonLink>
+          <ExternalButtonLink
+            href={`/api/admin/clubs/reconciliation?${reconciliationParams.toString()}&view=people`}
+            variant="outline"
+            className="w-full md:w-auto"
+          >
+            Trained officers CSV
+          </ExternalButtonLink>
+          <ButtonLink href="/admin/clubs/attendance" variant="outline" className="w-full md:w-auto">
+            Credit an attendance list
+          </ButtonLink>
+        </CardContent>
+      </Card>
       <ClubReportSummary {...summarizeClubStatus(visible)} />
       <OfficialListNotice official={official} />
       <ClubReportList items={items} />

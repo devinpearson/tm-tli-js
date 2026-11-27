@@ -7,7 +7,9 @@
  * what; nothing here checks a session.
  *
  * - "Trained" comes from the round's CourseCompletion snapshots (club and role as they were when
- *   the course was finished), the same rule as buildClubReport.
+ *   the course was finished), the same rule as buildClubReport, plus the round's TrainingCredits
+ *   (training done in person, src/lib/training-credits.ts), which count the same way and show as
+ *   "Trained (in person)".
  * - The other statuses come from people's profiles now (User.clubNumber and officerRole):
  *   "in progress" when they have an officer-training course started, "registered" when not.
  * - Clubs: every club with a completion or a registered officer, plus every club in the district
@@ -19,6 +21,7 @@
 import { canonicalClubNumber, type ListedClub, listClubs } from "@/lib/clubs";
 import { csvCell } from "@/lib/csv";
 import { logger } from "@/lib/logger";
+import { loadRoundCredits } from "@/lib/training-credits";
 import {
   buildClubReport,
   CLUB_OFFICER_ROLES,
@@ -35,6 +38,7 @@ import {
   type ReportCompletion,
   type RoundDates,
   type TrainedPerson,
+  trainingMethod,
 } from "@/lib/training-rounds";
 
 export type OfficerStatus = "trained" | "in_progress" | "registered" | "not_registered";
@@ -100,6 +104,31 @@ export type ClubStatusRow = {
   /** Completions by people whose role isn't a club officer role; they don't count. */
   otherCompletions: TrainedPerson[];
 };
+
+/** Trained only through in-person credits (nobody in the role finished a course online). */
+export function trainedInPersonOnly(role: Pick<RoleStatus, "status" | "trained">): boolean {
+  return (
+    role.status === "trained" &&
+    role.trained.length > 0 &&
+    role.trained.every((person) => trainingMethod(person) === "in_person")
+  );
+}
+
+/** The label for a role's status: "Trained (in person)" when credited in person only. */
+export function roleStatusLabel(role: Pick<RoleStatus, "status" | "trained">): string {
+  return trainedInPersonOnly(role) ? "Trained (in person)" : OFFICER_STATUS_LABELS[role.status];
+}
+
+/** Roles trained at a club, split by how: any online completion, or in-person credits only. */
+export function trainedRoleCounts(row: Pick<ClubStatusRow, "roles">): {
+  online: number;
+  inPerson: number;
+  total: number;
+} {
+  const trained = row.roles.filter((role) => role.status === "trained");
+  const inPerson = trained.filter(trainedInPersonOnly).length;
+  return { online: trained.length - inPerson, inPerson, total: trained.length };
+}
 
 // --- Toastmasters' own counts ----------------------------------------------------------------
 
@@ -286,12 +315,17 @@ export function summarizeClubStatus(rows: ClubStatusRow[]) {
 
 function personLabel(person: TrainedPerson, withRole = false, memberNumbers = true): string {
   const role = withRole && person.officerRole?.trim() ? ` (${person.officerRole.trim()})` : "";
-  return `${person.name}${memberNumbers ? ` #${person.memberNumber}` : ""}${role}`;
+  const method = trainingMethod(person);
+  const inPerson =
+    method === "in_person" ? " [in person]" : method === "both" ? " [online and in person]" : "";
+  return `${person.name}${memberNumbers ? ` #${person.memberNumber}` : ""}${role}${inPerson}`;
 }
 
 /**
  * The Clubs report as CSV. The first columns are the ones the report has always had (trained
- * names per role); the status columns, "Needs", Toastmasters' count and who's outstanding follow.
+ * names per role); the status columns, "Needs", Toastmasters' count and who's outstanding follow,
+ * then how many roles were trained in person only. People credited in person are marked
+ * "[in person]".
  *
  * `memberNumbers: false` leaves members' numbers out (the leader view's export).
  */
@@ -317,6 +351,7 @@ export function clubStatusCsv(
     "Club status",
     ...CLUB_OFFICER_ROLES.map((role) => `${role} status`),
     "Outstanding officers",
+    "Roles trained in person",
   ];
   const lines = rows.map((row) =>
     [
@@ -335,13 +370,14 @@ export function clubStatusCsv(
       row.clubNumber ? row.needed : "",
       row.officialTrained,
       row.clubStatus,
-      ...row.roles.map((role) => (row.clubNumber ? OFFICER_STATUS_LABELS[role.status] : "")),
+      ...row.roles.map((role) => (row.clubNumber ? roleStatusLabel(role) : "")),
       outstandingOfficers(row)
         .map(
           (person) =>
             `${person.name} (${person.role}, ${OFFICER_STATUS_LABELS[person.status].toLowerCase()})`,
         )
         .join("; "),
+      row.clubNumber ? trainedRoleCounts(row).inPerson : "",
     ]
       .map(csvCell)
       .join(","),
@@ -453,10 +489,13 @@ async function loadListedClubs(districts: string[]) {
  * own data only, and `official.state` says "unavailable".
  */
 export async function loadClubStatus(query: ClubStatusQuery): Promise<ClubStatusResult> {
-  const [completions, officers] = await Promise.all([
+  const [courseCompletions, credits, officers] = await Promise.all([
     loadRoundCompletions(query.round),
+    loadRoundCredits(query.round),
     loadClubOfficers(query.clubNumbers),
   ]);
+  // In-person credits count exactly like completions (buildClubReport keeps them apart).
+  const completions = [...courseCompletions, ...credits];
 
   const districts =
     query.includeListed === false ? [] : districtsToList(query.filters, officers, completions);

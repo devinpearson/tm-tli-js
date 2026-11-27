@@ -68,6 +68,8 @@ model User {
   quizAttempts    QuizAttempt[]
   leaderScopes    LeaderScope[]  @relation("LeaderScopeUser")
   clubReminders   ClubReminder[]
+  trainingCredits TrainingCredit[] @relation("TrainingCreditUser")
+  creditsGranted  TrainingCredit[] @relation("TrainingCreditGrantor")
 }
 
 model Account {
@@ -295,6 +297,8 @@ model TrainingRound {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  credits TrainingCredit[]
+
   @@index([startsOn])
 }
 
@@ -428,4 +432,50 @@ model ClubReminder {
   sentBy User? @relation(fields: [sentById], references: [id], onDelete: SetNull)
 
   @@index([clubNumber, createdAt])
+}
+
+/// How a training credit was given: one at a time from the person's admin page, or in bulk from
+/// an attendance list (/admin/clubs/attendance).
+enum TrainingCreditSource {
+  MANUAL
+  ATTENDANCE_LIST
+}
+
+/// Officer training done outside TLI's courses, such as at a TLI event in person, credited by an
+/// admin for one round (src/lib/training-credits.ts). It counts exactly like an officer-training
+/// CourseCompletion in that round: trained for the club and role snapshotted here, and no longer
+/// reminded. Like CourseCompletion it keeps who the person was at the time, so the report doesn't
+/// change when their profile does. One per person per round. Granting and removing are audited.
+model TrainingCredit {
+  id        String               @id @default(cuid())
+  userId    String
+  /// A round with credits can't be deleted until they're removed (the round's DELETE route).
+  roundId   String
+  /// Why: "Attended TLI Durban, 12 Oct". Shown in the report and the reconciliation export.
+  reason    String
+  source    TrainingCreditSource @default(MANUAL)
+  /// The day of the training, when known; within the round's dates.
+  trainedOn DateTime?            @db.Date
+
+  name         String
+  memberNumber String
+  /// Canonical club number (no leading zeros) and club officer role the credit counts for.
+  clubNumber   String
+  clubName     String?
+  district     String?
+  division     String?
+  area         String?
+  officerRole  String
+
+  createdById   String?
+  /// The admin's name and email at the time, so the record stays readable without the account.
+  createdByName String
+  createdAt     DateTime @default(now())
+
+  user      User          @relation("TrainingCreditUser", fields: [userId], references: [id], onDelete: Cascade)
+  round     TrainingRound @relation(fields: [roundId], references: [id], onDelete: Restrict)
+  createdBy User?         @relation("TrainingCreditGrantor", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@unique([userId, roundId])
+  @@index([roundId, clubNumber])
 }

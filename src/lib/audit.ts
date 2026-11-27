@@ -30,6 +30,11 @@ export const AUDIT_ACTIONS = {
   // Written when an admin grants or removes a leader's scope (src/app/api/admin/users/[id]/leader-scopes).
   leaderScopeGrant: "leaderScope.grant",
   leaderScopeRevoke: "leaderScope.revoke",
+  // Written when an admin credits someone with officer training done in person, removes a credit,
+  // or imports an attendance list (src/lib/training-credits.ts).
+  trainingCreditGrant: "trainingCredit.grant",
+  trainingCreditRevoke: "trainingCredit.revoke",
+  trainingCreditImport: "trainingCredit.import",
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
@@ -45,6 +50,9 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   [AUDIT_ACTIONS.clubReminder]: "Club reminder sent",
   [AUDIT_ACTIONS.leaderScopeGrant]: "Leader access granted",
   [AUDIT_ACTIONS.leaderScopeRevoke]: "Leader access removed",
+  [AUDIT_ACTIONS.trainingCreditGrant]: "Training credited",
+  [AUDIT_ACTIONS.trainingCreditRevoke]: "Training credit removed",
+  [AUDIT_ACTIONS.trainingCreditImport]: "Attendance list imported",
 };
 
 export function auditActionLabel(action: string): string {

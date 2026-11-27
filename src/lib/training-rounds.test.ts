@@ -19,6 +19,8 @@ import {
   roundEndsLabel,
   roundForCompletion,
   roundStatus,
+  TRAINING_METHOD_LABELS,
+  trainingMethod,
   validateRound,
 } from "./training-rounds";
 
@@ -215,6 +217,20 @@ describe("buildClubReport", () => {
     expect(president).toHaveLength(1);
     expect(president[0].courses).toEqual(["Essentials", "President track"]);
     expect(report[0].rolesCovered).toBe(1);
+  });
+
+  test("keeps in-person credits apart from course titles", () => {
+    const report = buildClubReport([
+      completion({ courseTitle: "Trained in person", credit: { reason: "TLI Durban" } }),
+      completion({ courseTitle: "Essentials", completedAt: new Date("2026-07-20Z") }),
+    ]);
+    const [person] = report[0].roles[0].people;
+    expect(person.courses).toEqual(["Essentials"]);
+    expect(person.inPerson).toEqual(["TLI Durban"]);
+    expect(trainingMethod(person)).toBe("both");
+    expect(trainingMethod({ courses: [], inPerson: ["x"] })).toBe("in_person");
+    expect(trainingMethod({ courses: ["Essentials"] })).toBe("online");
+    expect(TRAINING_METHOD_LABELS.in_person).toBe("In person");
   });
 
   test("uses a person's most recent role, so one person can't cover two roles", () => {

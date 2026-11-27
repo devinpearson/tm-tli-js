@@ -12,16 +12,17 @@ import {
 } from "@/components/ui/table";
 import {
   type ClubStatusRow,
-  OFFICER_STATUS_LABELS,
   type OfficerStatus,
   type OfficialListState,
   type RoleStatus,
+  roleStatusLabel,
 } from "@/lib/club-status";
 import {
   CLUB_OFFICER_ROLES,
   type ClubOfficerRole,
   NO_CLUB_LABEL,
   OFFICERS_TRAINED_GOAL,
+  trainingMethod,
 } from "@/lib/training-rounds";
 
 const SELECT_CLASS =
@@ -272,7 +273,10 @@ function TrainedCount({ club }: { club: ClubStatusRow }) {
 function RoleCell({ role }: { role: RoleStatus }) {
   const people =
     role.status === "trained"
-      ? role.trained.map((person) => person.name)
+      ? role.trained.map(
+          (person) =>
+            `${person.name}${trainingMethod(person) === "in_person" ? " (in person)" : ""}`,
+        )
       : role.outstanding.map(
           (person) =>
             `${person.name}${role.outstanding.length > 1 && person.status === "in_progress" ? " (started)" : ""}`,
@@ -280,7 +284,7 @@ function RoleCell({ role }: { role: RoleStatus }) {
   return (
     <div className="space-y-1">
       <Badge variant={STATUS_VARIANT[role.status]} className="h-auto text-left whitespace-normal">
-        {OFFICER_STATUS_LABELS[role.status]}
+        {roleStatusLabel(role)}
       </Badge>
       {people.length ? <p className="text-xs">{people.join(", ")}</p> : null}
     </div>

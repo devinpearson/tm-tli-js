@@ -1,0 +1,238 @@
+/**
+ * "My club": a club officer's view of their own club's officer training this round (backlog 6.4).
+ *
+ * Club membership is self-declared on the profile, so what an officer sees of other people is
+ * kept to the minimum a Club President needs to chase the club: each role's holder by first name
+ * and last initial, and a plain status. No scores, emails, member numbers or dates, and only for
+ * the club on the viewer's own profile now.
+ *
+ * The rules are pure (and unit-tested); loadMyClub at the bottom reads the database.
+ */
+
+import { clubWhatsAppMessage } from "@/lib/club-reminders";
+import { type ClubStatusRow, loadClubStatus, type OfficerStatus } from "@/lib/club-status";
+import { canonicalClubNumber } from "@/lib/clubs";
+import {
+  CLUB_OFFICER_ROLES,
+  type ClubOfficerRole,
+  clubOfficerRole,
+  getCurrentRound,
+  getTimeZone,
+  OFFICERS_TRAINED_GOAL,
+  type RoundDates,
+  roundEndsLabel,
+} from "@/lib/training-rounds";
+
+// --- Who may view ----------------------------------------------------------------------------
+
+export type ClubViewer = { clubNumber: string | null; officerRole: string | null };
+
+export type ClubAccess =
+  | { allowed: true; clubNumber: string; role: ClubOfficerRole }
+  /** `missing` lists what the profile needs: a valid club number, a club officer role, or both. */
+  | { allowed: false; missing: ("club" | "officer_role")[] };
+
+/**
+ * Whether a user may see "My club", from their profile as stored (never the session): they need a
+ * valid club number and one of the seven club officer roles. They see that club only.
+ */
+export function clubAccess(user: ClubViewer | null | undefined): ClubAccess {
+  const clubNumber = canonicalClubNumber(user?.clubNumber);
+  const role = clubOfficerRole(user?.officerRole);
+  if (clubNumber && role) return { allowed: true, clubNumber, role };
+  const missing: ("club" | "officer_role")[] = [];
+  if (!clubNumber) missing.push("club");
+  if (!role) missing.push("officer_role");
+  return { allowed: false, missing };
+}
+
+export function canViewClub(user: ClubViewer | null | undefined): boolean {
+  return clubAccess(user).allowed;
+}
+
+// --- What they see ---------------------------------------------------------------------------
+
+/** Plain statuses for officers (the admin report's labels are more detailed). */
+export const MY_CLUB_STATUS_LABELS: Record<OfficerStatus, string> = {
+  trained: "Done",
+  in_progress: "Started",
+  registered: "Not started",
+  not_registered: "Nobody registered",
+};
+
+/** "Pat P.": first name and last initial, for other people's names. A single name stays as is. */
+export function shortName(name: string | null | undefined): string {
+  const parts = (name ?? "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "";
+  if (parts.length === 1) return parts[0];
+  const initial = Array.from(parts[parts.length - 1])[0]?.toLocaleUpperCase() ?? "";
+  return `${parts[0]} ${initial}.`;
+}
+
+export type MyClubPerson = { name: string; you: boolean };
+
+export type MyClubRole = {
+  role: ClubOfficerRole;
+  status: OfficerStatus;
+  label: string;
+  /** Who's trained for the role (when done), else who holds it and hasn't finished. */
+  people: MyClubPerson[];
+};
+
+export type MyClubView = {
+  clubNumber: string;
+  clubName: string | null;
+  round: { id: string; name: string; endsLabel: string };
+  trainedCount: number;
+  total: number;
+  needed: number;
+  meetsGoal: boolean;
+  roles: MyClubRole[];
+  whatsAppMessage: string;
+};
+
+/** "3 of 7 trained, needs 1 more" or "4 of 7 trained, goal reached". */
+export function clubProgressLabel(view: Pick<MyClubView, "trainedCount" | "needed">): string {
+  const base = `${view.trainedCount} of ${CLUB_OFFICER_ROLES.length} trained`;
+  return view.needed > 0 ? `${base}, needs ${view.needed} more` : `${base}, goal reached`;
+}
+
+/**
+ * The officer's view of one club row: only names (short, the viewer marked as "you"), roles and
+ * statuses. Nothing else from the row (member numbers, courses, dates, places) is carried over.
+ */
+export function buildMyClubView(input: {
+  row: ClubStatusRow;
+  clubNumber: string;
+  viewerId: string;
+  round: RoundDates;
+  origin: string;
+  now?: Date;
+  timeZone?: string;
+}): MyClubView {
+  const { row, viewerId, round } = input;
+  const person = (userId: string, name: string): MyClubPerson => ({
+    name: shortName(name),
+    you: userId === viewerId,
+  });
+  const roles = row.roles.map((role) => ({
+    role: role.role,
+    status: role.status,
+    label: MY_CLUB_STATUS_LABELS[role.status],
+    people:
+      role.status === "trained"
+        ? role.trained.map((item) => person(item.userId, item.name))
+        : role.outstanding.map((item) => person(item.userId, item.name)),
+  }));
+  return {
+    clubNumber: input.clubNumber,
+    clubName: row.clubName,
+    round: {
+      id: round.id,
+      name: round.name,
+      endsLabel: roundEndsLabel(round, input.now ?? new Date(), input.timeZone),
+    },
+    trainedCount: row.trainedCount,
+    total: CLUB_OFFICER_ROLES.length,
+    needed: row.needed,
+    meetsGoal: row.meetsGoal,
+    roles,
+    // First names only, as for leaders: the club's group may include members who aren't officers.
+    whatsAppMessage: clubWhatsAppMessage({
+      club: row,
+      roundName: round.name,
+      roundEndsOn: round.endsOn,
+      url: input.origin,
+    }),
+  };
+}
+
+/** A club with nobody on TLI and nothing done yet (when the status rows don't include it). */
+export function emptyClubRow(clubNumber: string, clubName: string | null): ClubStatusRow {
+  return {
+    clubNumber,
+    clubName,
+    district: null,
+    division: null,
+    area: null,
+    clubStatus: null,
+    roles: CLUB_OFFICER_ROLES.map((role) => ({
+      role,
+      status: "not_registered" as const,
+      trained: [],
+      outstanding: [],
+    })),
+    trainedCount: 0,
+    needed: OFFICERS_TRAINED_GOAL,
+    meetsGoal: false,
+    officialTrained: null,
+    listed: false,
+    otherCompletions: [],
+  };
+}
+
+// --- Loading ---------------------------------------------------------------------------------
+
+export type MyClubResult =
+  | { state: "not_officer"; missing: ("club" | "officer_role")[] }
+  | { state: "no_round"; clubNumber: string; clubName: string | null }
+  | { state: "ok"; view: MyClubView };
+
+async function db() {
+  return (await import("@/lib/prisma")).prisma;
+}
+
+/** Whether the user may see "My club", from their profile in the database (for the nav). */
+export async function loadCanViewClub(userId: string): Promise<boolean> {
+  const prisma = await db();
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { clubNumber: true, officerRole: true },
+  });
+  return canViewClub(user);
+}
+
+/**
+ * The signed-in user's club, from their profile in the database. `round` skips looking up the
+ * current round (pass null for "none open"); `origin` is the link in the WhatsApp message. The reports API isn't asked: the club's name comes
+ * from TLI's own data, so the page and the dashboard card cost no outside call.
+ */
+export async function loadMyClub(
+  userId: string,
+  options: { origin?: string; round?: RoundDates | null; now?: Date } = {},
+): Promise<MyClubResult> {
+  const prisma = await db();
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { clubNumber: true, clubName: true, officerRole: true },
+  });
+  const access = clubAccess(user);
+  if (!access.allowed) return { state: "not_officer", missing: access.missing };
+
+  const round = options.round === undefined ? await getCurrentRound() : options.round;
+  const clubName = user?.clubName?.trim() || null;
+  if (!round) return { state: "no_round", clubNumber: access.clubNumber, clubName };
+
+  const { rows } = await loadClubStatus({
+    round,
+    clubNumbers: [access.clubNumber],
+    includeListed: false,
+  });
+  const row =
+    rows.find((item) => item.clubNumber === access.clubNumber) ??
+    emptyClubRow(access.clubNumber, clubName);
+  if (!row.clubName) row.clubName = clubName;
+
+  return {
+    state: "ok",
+    view: buildMyClubView({
+      row,
+      clubNumber: access.clubNumber,
+      viewerId: userId,
+      round,
+      origin: options.origin ?? "",
+      now: options.now,
+      timeZone: getTimeZone(),
+    }),
+  };
+}

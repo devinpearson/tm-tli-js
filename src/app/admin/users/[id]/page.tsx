@@ -2,13 +2,33 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
 import { LeaderAccess } from "@/components/admin/leader-access";
+import { TrainingCredits } from "@/components/admin/training-credits";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireAdmin } from "@/lib/admin";
 import { auth } from "@/lib/auth";
 import { loadLeaderScopes, scopeLabelWithDistrict, suggestedScope } from "@/lib/leader-scopes";
 import { prisma } from "@/lib/prisma";
+import { listUserCredits } from "@/lib/training-credits";
+import {
+  CLUB_OFFICER_ROLES,
+  clubOfficerRole,
+  defaultReportRound,
+  formatRoundDate,
+  getTimeZone,
+  listRounds,
+  roundStatus,
+} from "@/lib/training-rounds";
 
-/** One person, for admins: their profile at a glance and their leader access. */
+function formatDay(date: Date, timeZone: string) {
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone,
+  }).format(date);
+}
+
+/** One person, for admins: their profile at a glance, training credits and leader access. */
 export default async function AdminUserPage({ params }: { params: Promise<{ id: string }> }) {
   if (!(await requireAdmin(await auth()))) redirect("/dashboard");
 
@@ -30,7 +50,30 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
     },
   });
   if (!user) notFound();
-  const scopes = await loadLeaderScopes(user.id);
+  const [scopes, credits, rounds] = await Promise.all([
+    loadLeaderScopes(user.id),
+    listUserCredits(user.id),
+    listRounds(),
+  ]);
+  const timeZone = getTimeZone();
+  const now = new Date();
+  const defaultRound = defaultReportRound(rounds, now, timeZone);
+  const creditItems = credits.map((credit) => ({
+    id: credit.id,
+    roundName: credit.round.name,
+    officerRole: credit.officerRole,
+    club: credit.clubName
+      ? `${credit.clubName} (#${credit.clubNumber})`
+      : `club #${credit.clubNumber}`,
+    reason: credit.reason,
+    details: [
+      `Added by ${credit.createdByName} on ${formatDay(credit.createdAt, timeZone)}`,
+      credit.source === "ATTENDANCE_LIST" ? "from an attendance list" : null,
+      credit.trainedOn ? `trained ${formatRoundDate(credit.trainedOn)}` : null,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  }));
 
   const details: [string, string][] = [
     ["Email", user.email],
@@ -82,6 +125,24 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
           </dl>
         </CardContent>
       </Card>
+      <TrainingCredits
+        userId={user.id}
+        userName={user.name}
+        credits={creditItems}
+        rounds={rounds.map((round) => ({
+          id: round.id,
+          label:
+            roundStatus(round, now, timeZone) === "current"
+              ? `${round.name} (current)`
+              : round.name,
+        }))}
+        defaultRoundId={defaultRound?.id ?? ""}
+        roles={CLUB_OFFICER_ROLES}
+        defaults={{
+          clubNumber: user.clubNumber ?? "",
+          officerRole: clubOfficerRole(user.officerRole) ?? "",
+        }}
+      />
       <LeaderAccess
         userId={user.id}
         userName={user.name}

@@ -426,16 +426,30 @@ club every 3 days in the open round, opted-out officers skipped, ClubReminder ro
 entry). Not yet: the e2e stub has no /api/district routes, so e2e sees "official list
 unavailable"; the unsubscribe page still speaks of course reminders.
 
-### 6.4 Club officers see their own club (M)
+### 6.4 Club officers see their own club (M) — done 27 November 2026
 
 A Club President wants to see which of their seven officers have finished this round (names and
 done / not done only, no scores) and how many more the club needs.
 
-### 6.5 In-person training and official records (M–L)
+Built: /club ("My club" in the sidebar, a dashboard card and a profile link on phones) for anyone
+whose profile has a club and one of the 7 club officer roles: the round, "N of 7, needs M more",
+each role with first name and last initial and Done / Started / Not started / Nobody registered,
+and a copyable WhatsApp message. No emails, member numbers or scores leave the server
+(src/lib/my-club.ts). Club membership is self-declared on the profile, which is why it shows so
+little.
+
+### 6.5 In-person training and official records (M–L) — done 27 November 2026
 
 Officers trained at a TLI event must be credited without redoing the videos: an admin marks a
 person (or uploads an attendance list) as trained for a round, with a reason, audited. Export a
 reconciliation list to compare with the official Toastmasters record.
+
+Built: TrainingCredit (one per person per round, club and role snapshot, reason, audited) added
+on the admin user page or from an attendance list at /admin/clubs/attendance (check, then
+confirm). Credits count as trained everywhere club status is shown ("Trained (in person)") and
+stop reminders. /admin/clubs exports a reconciliation CSV per club (TLI online, in person, total,
+Toastmasters' count, status) and a per-person list for submitting to Toastmasters. Not yet: a
+credited learner's own dashboard doesn't mention the credit.
 
 ### 6.6 Round status on the admin overview (S)
 

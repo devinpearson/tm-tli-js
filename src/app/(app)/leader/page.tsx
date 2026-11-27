@@ -298,7 +298,8 @@ export default async function LeaderPage({
         <ul className="mt-3 list-disc space-y-1 pl-5 text-muted-foreground">
           <li>
             A role is trained when someone in that role at the club finished officer training on TLI
-            during the round.
+            during the round. "Trained (in person)" means a TLI admin credited them with training
+            done in person, at a TLI event for example; it counts the same.
           </li>
           <li>
             "In progress" means someone with that club and role on their profile has started;

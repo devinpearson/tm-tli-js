@@ -2,6 +2,7 @@ import type { LessonProgress } from "@prisma/client";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { CertificateLink } from "@/components/certificates/certificate-link";
+import { MyClubCard } from "@/components/club/my-club-card";
 import { OfficerTrainingTag } from "@/components/course/officer-training-tag";
 import { RoundBanner } from "@/components/course/round-banner";
 import { Badge } from "@/components/ui/badge";
@@ -16,6 +17,7 @@ import {
   getContinueTarget,
   getEstimatedDurationLabel,
 } from "@/lib/courses";
+import { loadMyClub } from "@/lib/my-club";
 import { getLearnerCourses, type LearnerCourses } from "@/lib/queries";
 import { forWhomLabel } from "@/lib/recommendations";
 import { getCurrentRound, getTimeZone } from "@/lib/training-rounds";
@@ -70,6 +72,8 @@ export default async function DashboardPage() {
     lessonProgressMap.size > 0 || ordered.some((item) => item.state.status !== "NOT_STARTED");
   const firstName = session.user.name?.split(" ")[0];
   const round = await getCurrentRound();
+  // Club officers see how their club is doing this round (names and statuses are on /club).
+  const myClub = round ? await loadMyClub(userId, { round }) : null;
 
   return (
     <div className="space-y-6">
@@ -86,6 +90,8 @@ export default async function DashboardPage() {
       </div>
 
       {round ? <RoundBanner round={round} timeZone={getTimeZone()} /> : null}
+
+      {myClub?.state === "ok" ? <MyClubCard view={myClub.view} /> : null}
 
       {continueCard ? (
         <Card className="border-primary/30 bg-primary/5">

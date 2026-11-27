@@ -9,7 +9,10 @@ import {
   officialTrainedCount,
   onlyClubs,
   outstandingOfficers,
+  roleStatusLabel,
   summarizeClubStatus,
+  trainedInPersonOnly,
+  trainedRoleCounts,
 } from "./club-status";
 import type { ListedClub } from "./clubs";
 import { CLUB_OFFICER_ROLES, type ReportCompletion } from "./training-rounds";
@@ -278,7 +281,7 @@ describe("clubStatusCsv", () => {
       '"Meets goal"',
       '"Club President"',
     ]);
-    expect(columns).toHaveLength(9 + CLUB_OFFICER_ROLES.length + 4 + CLUB_OFFICER_ROLES.length);
+    expect(columns).toHaveLength(9 + CLUB_OFFICER_ROLES.length + 4 + CLUB_OFFICER_ROLES.length + 1);
     expect(header).toContain('"Club Secretary status"');
     expect(header).toContain('"Toastmasters count"');
     expect(row).toContain('"1/7"');
@@ -302,5 +305,54 @@ describe("clubStatusCsv", () => {
     expect(csv).toContain('"Ann Smith"');
     expect(csv).toContain('"Bob (Other)"');
     expect(csv).not.toContain("#100");
+  });
+});
+
+describe("in-person training credits", () => {
+  const credited = (overrides: Partial<ReportCompletion> = {}) =>
+    completion({
+      userId: "o1",
+      name: "Bob Jones",
+      officerRole: "Club Secretary",
+      courseTitle: "Trained in person",
+      credit: { reason: "TLI Durban" },
+      ...overrides,
+    });
+
+  test("count as trained, show as in person and aren't outstanding", () => {
+    const [row] = buildClubStatus({
+      completions: [completion(), credited()],
+      officers: [officer()],
+      round,
+    });
+    const secretary = role(row, "Club Secretary");
+    expect(secretary.status).toBe("trained");
+    expect(secretary.outstanding).toEqual([]);
+    expect(secretary.trained[0].inPerson).toEqual(["TLI Durban"]);
+    expect(secretary.trained[0].courses).toEqual([]);
+    expect(roleStatusLabel(secretary)).toBe("Trained (in person)");
+    expect(roleStatusLabel(role(row, "Club President"))).toBe("Trained");
+    expect(row.trainedCount).toBe(2);
+    expect(trainedRoleCounts(row)).toEqual({ online: 1, inPerson: 1, total: 2 });
+    expect(outstandingOfficers(row)).toEqual([]);
+  });
+
+  test("a role with someone trained online too counts as online", () => {
+    const [row] = buildClubStatus({
+      completions: [credited(), completion({ userId: "u9", officerRole: "Club Secretary" })],
+      officers: [],
+      round,
+    });
+    expect(trainedInPersonOnly(role(row, "Club Secretary"))).toBe(false);
+    expect(trainedRoleCounts(row)).toEqual({ online: 1, inPerson: 0, total: 1 });
+  });
+
+  test("are marked in the CSV", () => {
+    const rows = buildClubStatus({ completions: [credited()], officers: [], round });
+    const [header, line] = clubStatusCsv(rows, "Round 1").split("\r\n");
+    expect(header.endsWith('"Roles trained in person"')).toBe(true);
+    expect(line).toContain('"Bob Jones #100 [in person]"');
+    expect(line).toContain('"Trained (in person)"');
+    expect(line.endsWith('"1"')).toBe(true);
   });
 });
