@@ -1,0 +1,150 @@
+import { describe, expect, test } from "bun:test";
+import { buildClubStatus } from "./club-status";
+import type { ListedClub } from "./clubs";
+import {
+  clubsReportHref,
+  isRoundEndingSoon,
+  nextUpcomingRound,
+  ROUND_ENDING_SOON_DAYS,
+  summarizeRoundOverview,
+  topAtRiskClubs,
+} from "./round-overview";
+import { CLUB_OFFICER_ROLES, type ReportCompletion } from "./training-rounds";
+
+const round = { endsOn: new Date("2027-02-28T00:00:00Z") };
+
+let userCount = 0;
+function trained(
+  clubNumber: string,
+  roles: number,
+  overrides: Partial<ReportCompletion> = {},
+): ReportCompletion[] {
+  return CLUB_OFFICER_ROLES.slice(0, roles).map((role) => {
+    userCount += 1;
+    return {
+      userId: `u${userCount}`,
+      name: `Person ${userCount}`,
+      memberNumber: String(userCount),
+      clubNumber,
+      clubName: `Club ${clubNumber}`,
+      district: "74",
+      division: "A",
+      area: "01",
+      officerRole: role,
+      courseTitle: "Officer Essentials",
+      completedAt: new Date("2026-12-01T10:00:00Z"),
+      ...overrides,
+    };
+  });
+}
+
+function listed(clubNumber: string, clubName: string): ListedClub {
+  return {
+    clubNumber,
+    clubName,
+    district: "74",
+    division: "B",
+    area: "02",
+    status: "Active",
+    officersTrained: { round1: null, round2: null },
+    fiscalYear: null,
+  };
+}
+
+function rows(completions: ReportCompletion[], listedClubs: ListedClub[] = []) {
+  return buildClubStatus({ completions, officers: [], listedClubs, round });
+}
+
+describe("isRoundEndingSoon", () => {
+  test("is true within the window, counting the last day", () => {
+    expect(isRoundEndingSoon(1)).toBe(true);
+    expect(isRoundEndingSoon(ROUND_ENDING_SOON_DAYS)).toBe(true);
+    expect(isRoundEndingSoon(ROUND_ENDING_SOON_DAYS + 1)).toBe(false);
+  });
+});
+
+describe("nextUpcomingRound", () => {
+  const make = (id: string, startsOn: string, endsOn: string) => ({
+    id,
+    name: id,
+    startsOn: new Date(`${startsOn}T00:00:00Z`),
+    endsOn: new Date(`${endsOn}T00:00:00Z`),
+  });
+  const rounds = [
+    make("later", "2027-06-01", "2027-08-31"),
+    make("next", "2026-12-15", "2027-02-28"),
+    make("past", "2026-06-01", "2026-08-31"),
+  ];
+
+  test("picks the earliest round starting after today", () => {
+    expect(nextUpcomingRound(rounds, new Date("2026-11-27T12:00:00Z"))?.id).toBe("next");
+  });
+
+  test("ignores a round that starts today", () => {
+    expect(nextUpcomingRound(rounds, new Date("2026-12-15T12:00:00Z"))?.id).toBe("later");
+  });
+
+  test("is null when nothing is upcoming", () => {
+    expect(nextUpcomingRound(rounds, new Date("2027-09-01T12:00:00Z"))).toBeNull();
+  });
+});
+
+describe("topAtRiskClubs", () => {
+  test("lists clubs below the goal, furthest first, up to the limit", () => {
+    const all = rows(
+      [...trained("1", 4), ...trained("2", 1), ...trained("3", 3), ...trained("", 2)],
+      [listed("9", "Quiet Club")],
+    );
+    expect(topAtRiskClubs(all).map((row) => row.clubNumber)).toEqual(["9", "2", "3"]);
+    expect(topAtRiskClubs(all, 2).map((row) => row.clubNumber)).toEqual(["9", "2"]);
+  });
+});
+
+describe("clubsReportHref", () => {
+  test("filters to the club's area within its division and district", () => {
+    expect(clubsReportHref({ district: "74", division: "A", area: "01" }, "r1")).toBe(
+      "/admin/clubs?round=r1&district=74&division=A&area=01",
+    );
+  });
+
+  test("stops at the first missing level", () => {
+    expect(clubsReportHref({ district: "74", division: null, area: "01" })).toBe(
+      "/admin/clubs?district=74",
+    );
+    expect(clubsReportHref({ district: null, division: "A", area: "01" })).toBe("/admin/clubs");
+  });
+});
+
+describe("summarizeRoundOverview", () => {
+  test("counts clubs, roles trained by method and the top at-risk clubs", () => {
+    const all = rows(
+      [
+        ...trained("1", 4),
+        ...trained("2", 2, { credit: { reason: "TLI Durban" } }),
+        ...trained("", 3),
+      ],
+      [listed("9", "Quiet Club")],
+    );
+    const summary = summarizeRoundOverview(all, { state: "ok" });
+    expect(summary).toMatchObject({
+      clubs: 3,
+      clubScope: "all",
+      clubsMeetingGoal: 1,
+      clubsAtRisk: 2,
+      clubsWithNoneTrained: 1,
+      roleSlots: 21,
+    });
+    expect(summary.rolesTrained).toEqual({ online: 4, inPerson: 2, total: 6 });
+    expect(summary.topAtRisk.map((row) => row.clubNumber)).toEqual(["9", "2"]);
+  });
+
+  test("says the count is of clubs on TLI when the reports API didn't answer", () => {
+    expect(summarizeRoundOverview([], { state: "unavailable" }).clubScope).toBe("tli");
+    expect(summarizeRoundOverview([], { state: "none" })).toMatchObject({
+      clubs: 0,
+      clubScope: "tli",
+      roleSlots: 0,
+      topAtRisk: [],
+    });
+  });
+});

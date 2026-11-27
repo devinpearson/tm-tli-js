@@ -35,6 +35,10 @@ export const AUDIT_ACTIONS = {
   trainingCreditGrant: "trainingCredit.grant",
   trainingCreditRevoke: "trainingCredit.revoke",
   trainingCreditImport: "trainingCredit.import",
+  // Written when an admin corrects someone's club or officer role, or merges a duplicate account
+  // into theirs (src/lib/user-admin.ts, src/lib/user-merge.ts).
+  userProfile: "user.profile",
+  userMerge: "user.merge",
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
@@ -53,6 +57,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   [AUDIT_ACTIONS.trainingCreditGrant]: "Training credited",
   [AUDIT_ACTIONS.trainingCreditRevoke]: "Training credit removed",
   [AUDIT_ACTIONS.trainingCreditImport]: "Attendance list imported",
+  [AUDIT_ACTIONS.userProfile]: "Club or role corrected",
+  [AUDIT_ACTIONS.userMerge]: "Accounts merged",
 };
 
 export function auditActionLabel(action: string): string {

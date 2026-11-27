@@ -12,6 +12,12 @@ import {
 import { AUDIT_ACTIONS, findActor, recordAudit, roleChangeSummary } from "@/lib/audit";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import {
+  listUsersForAdmin,
+  parseUserListQuery,
+  USERS_MAX_PAGE_SIZE,
+  USERS_PAGE_SIZE,
+} from "@/lib/user-admin";
 
 const userSelect = {
   id: true,
@@ -26,14 +32,14 @@ const userSelect = {
   createdAt: true,
 } as const;
 
-type SelectedUser = Awaited<ReturnType<typeof findUsers>>[number];
+type DescribableUser = { email: string; role: "LEARNER" | "ADMIN" };
 
-function findUsers() {
-  return prisma.user.findMany({ orderBy: { name: "asc" }, select: userSelect });
-}
-
-/** Adds what the users panel needs to explain the role control. */
-function describeUser(user: SelectedUser, adminCount: number, adminEmails: string[]) {
+/** Adds what the users list needs to explain the role control. */
+function describeUser<T extends DescribableUser>(
+  user: T,
+  adminCount: number,
+  adminEmails: string[],
+) {
   const listedInAdminEmails = isAdminEmail(user.email, adminEmails);
   const block = demotionBlock({ role: user.role, listedInAdminEmails, adminCount });
   return {
@@ -44,17 +50,38 @@ function describeUser(user: SelectedUser, adminCount: number, adminEmails: strin
   };
 }
 
-export async function GET() {
+/**
+ * GET /api/admin/users: one page of people, searched and filtered in the database with the same
+ * search params as /admin/users (src/lib/user-admin.ts): q, role, officerRole, district,
+ * division, area, club, leader, sort, page, and pageSize (at most USERS_MAX_PAGE_SIZE).
+ */
+export async function GET(request: Request) {
   const admin = await requireAdmin(await auth());
   if (!admin) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const users = await findUsers();
-  const adminCount = users.filter((user) => user.role === "ADMIN").length;
+  const params = new URL(request.url).searchParams;
+  const query = parseUserListQuery(params);
+  const requestedSize = Number(params.get("pageSize"));
+  const pageSize =
+    Number.isInteger(requestedSize) && requestedSize > 0
+      ? Math.min(requestedSize, USERS_MAX_PAGE_SIZE)
+      : USERS_PAGE_SIZE;
+
+  const [{ users, pagination }, adminCount] = await Promise.all([
+    listUsersForAdmin(query, pageSize),
+    prisma.user.count({ where: { role: "ADMIN" } }),
+  ]);
   const adminEmails = parseAdminEmails();
 
-  return NextResponse.json(users.map((user) => describeUser(user, adminCount, adminEmails)));
+  return NextResponse.json({
+    users: users.map(({ _count, ...user }) => ({
+      ...describeUser(user, adminCount, adminEmails),
+      hasLeaderAccess: _count.leaderScopes > 0,
+    })),
+    pagination,
+  });
 }
 
 const roleChangeSchema = z.object({

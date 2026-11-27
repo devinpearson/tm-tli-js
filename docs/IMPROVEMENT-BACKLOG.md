@@ -451,15 +451,27 @@ stop reminders. /admin/clubs exports a reconciliation CSV per club (TLI online, 
 Toastmasters' count, status) and a per-person list for submitting to Toastmasters. Not yet: a
 credited learner's own dashboard doesn't mention the credit.
 
-### 6.6 Round status on the admin overview (S)
+### 6.6 Round status on the admin overview (S) — done 27 November 2026
 
 The overview shows enrolments and completions but not the question asked every month: clubs at
 4 of 7 this round, clubs at risk, and days left in the round.
 
-### 6.7 Users admin at district scale (M)
+Built: a "Current round" section on /admin (src/lib/round-overview.ts): days left with a notice
+in the last 14 days, clubs at 4 of 7 of all listed clubs, clubs at risk, roles trained online and
+in person, the five clubs furthest from the goal and a link to the Clubs report. It streams in
+behind a skeleton so the reports API doesn't hold up the page.
+
+### 6.7 Users admin at district scale (M) — done 27 November 2026
 
 No search or paging (it lists everyone), club numbers without names, and no page for one person
 (their training history, correcting club or role after club elections, merging duplicates).
+
+Built: /admin/users searches name, email, member number and club in the database, with filters,
+sorting and 50 per page in the URL. The person page adds training history, a club and role
+editor (audited; past completions and credits keep their snapshot) and "Merge another account
+into this one" (preview, type the duplicate's email, one transaction, audited;
+src/lib/user-merge.ts). Not yet: a merged course that now meets every requirement completes on
+the learner's next progress save, not at merge time.
 
 ### 6.8 Course preparation for the next round (M each)
 

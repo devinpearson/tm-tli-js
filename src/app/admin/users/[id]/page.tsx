@@ -2,10 +2,14 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
 import { LeaderAccess } from "@/components/admin/leader-access";
+import { MergeAccounts } from "@/components/admin/merge-accounts";
 import { TrainingCredits } from "@/components/admin/training-credits";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { UserProfileEditor } from "@/components/admin/user-profile-editor";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireAdmin } from "@/lib/admin";
 import { auth } from "@/lib/auth";
+import { formatStatus } from "@/lib/courses";
 import { loadLeaderScopes, scopeLabelWithDistrict, suggestedScope } from "@/lib/leader-scopes";
 import { prisma } from "@/lib/prisma";
 import { listUserCredits } from "@/lib/training-credits";
@@ -18,6 +22,7 @@ import {
   listRounds,
   roundStatus,
 } from "@/lib/training-rounds";
+import { clubLabel, loadTrainingHistory } from "@/lib/user-admin";
 
 function formatDay(date: Date, timeZone: string) {
   return new Intl.DateTimeFormat("en-GB", {
@@ -28,7 +33,10 @@ function formatDay(date: Date, timeZone: string) {
   }).format(date);
 }
 
-/** One person, for admins: their profile at a glance, training credits and leader access. */
+/**
+ * One person, for admins: their profile at a glance, their training history, correcting their
+ * club and officer role, training credits, leader access, and merging a duplicate account in.
+ */
 export default async function AdminUserPage({ params }: { params: Promise<{ id: string }> }) {
   if (!(await requireAdmin(await auth()))) redirect("/dashboard");
 
@@ -50,10 +58,11 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
     },
   });
   if (!user) notFound();
-  const [scopes, credits, rounds] = await Promise.all([
+  const [scopes, credits, rounds, history] = await Promise.all([
     loadLeaderScopes(user.id),
     listUserCredits(user.id),
     listRounds(),
+    loadTrainingHistory(user.id),
   ]);
   const timeZone = getTimeZone();
   const now = new Date();
@@ -125,6 +134,122 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
           </dl>
         </CardContent>
       </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>
+            <h3>Training history</h3>
+          </CardTitle>
+          <CardDescription>
+            Courses started, completions with their certificates, and best quiz scores. Training
+            done in person is under Training credits.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-6">
+          <section aria-labelledby="history-courses" className="space-y-2">
+            <h4 id="history-courses" className="text-sm font-medium">
+              Courses
+            </h4>
+            {history.courses.length === 0 ? (
+              <p className="text-sm text-muted-foreground">{user.name} hasn't started a course.</p>
+            ) : (
+              <ul className="space-y-2">
+                {history.courses.map((course) => (
+                  <li
+                    key={course.id}
+                    className="flex flex-col gap-1 rounded-lg border p-3 text-sm sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <span className="font-medium break-words">{course.courseTitle}</span>
+                    <span className="flex flex-wrap items-center gap-2 text-muted-foreground">
+                      <Badge variant={course.status === "COMPLETED" ? "default" : "secondary"}>
+                        {formatStatus(course.status)}
+                      </Badge>
+                      {course.status === "COMPLETED" ? null : <span>{course.percent}%</span>}
+                      <span>
+                        {course.completedAt
+                          ? `completed ${formatDay(course.completedAt, timeZone)}`
+                          : `last active ${formatDay(course.updatedAt, timeZone)}`}
+                      </span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section aria-labelledby="history-completions" className="space-y-2">
+            <h4 id="history-completions" className="text-sm font-medium">
+              Completions
+            </h4>
+            {history.completions.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No completions yet.</p>
+            ) : (
+              <ul className="space-y-2">
+                {history.completions.map((completion) => (
+                  <li key={completion.id} className="space-y-1 rounded-lg border p-3 text-sm">
+                    <p className="font-medium break-words">{completion.courseTitle}</p>
+                    <p className="text-muted-foreground">
+                      {formatDay(completion.completedAt, timeZone)} ·{" "}
+                      {completion.roundName ?? "No training round"} · certificate{" "}
+                      <Link
+                        href={`/verify/${completion.certificateCode}`}
+                        className="font-mono text-primary underline-offset-4 hover:underline"
+                      >
+                        {completion.certificateCode}
+                      </Link>
+                    </p>
+                    <p className="text-xs text-muted-foreground break-words">
+                      Earned as {completion.officerRole ?? "no role"} of{" "}
+                      {clubLabel(completion) ?? "no club"}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          {history.quizzes.length > 0 ? (
+            <section aria-labelledby="history-quizzes" className="space-y-2">
+              <h4 id="history-quizzes" className="text-sm font-medium">
+                Best quiz scores
+              </h4>
+              <ul className="space-y-2">
+                {history.quizzes.map((quiz) => (
+                  <li
+                    key={quiz.lessonId}
+                    className="flex flex-col gap-1 rounded-lg border p-3 text-sm sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <span className="break-words">
+                      <span className="font-medium">{quiz.lessonTitle}</span>
+                      {quiz.courseTitle ? (
+                        <span className="text-muted-foreground"> · {quiz.courseTitle}</span>
+                      ) : null}
+                    </span>
+                    <span className="text-muted-foreground">
+                      {quiz.bestScore}% best (
+                      {quiz.bestScore >= quiz.passPercent
+                        ? "passed"
+                        : `pass mark ${quiz.passPercent}%`}
+                      ) · {quiz.attempts} attempt{quiz.attempts === 1 ? "" : "s"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+        </CardContent>
+      </Card>
+      <UserProfileEditor
+        userId={user.id}
+        userName={user.name}
+        profile={{
+          clubNumber: user.clubNumber,
+          clubName: user.clubName,
+          district: user.district,
+          division: user.division,
+          area: user.area,
+          officerRole: user.officerRole,
+        }}
+      />
       <TrainingCredits
         userId={user.id}
         userName={user.name}
@@ -149,6 +274,7 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
         scopes={scopes.map((scope) => ({ id: scope.id, label: scopeLabelWithDistrict(scope) }))}
         suggestion={suggestedScope(user)}
       />
+      <MergeAccounts userId={user.id} userName={user.name} />
     </div>
   );
 }

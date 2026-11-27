@@ -1,6 +1,10 @@
 import { redirect } from "next/navigation";
-
+import { Suspense } from "react";
 import { OverviewCourseStatus } from "@/components/admin/overview-course-status";
+import {
+  OverviewCurrentRound,
+  OverviewCurrentRoundSkeleton,
+} from "@/components/admin/overview-current-round";
 import { OverviewLessonDropOff } from "@/components/admin/overview-lesson-drop-off";
 import { OverviewStatTiles } from "@/components/admin/overview-stat-tiles";
 import { OverviewWeeklyCompletions } from "@/components/admin/overview-weekly-completions";
@@ -25,7 +29,7 @@ export default async function AdminHomePage({
         <div>
           <h2 className="text-2xl font-semibold tracking-tight">Overview</h2>
           <p className="mt-1 text-muted-foreground">
-            Enrolments, completions and where learners stop.
+            This round's officer training, enrolments, completions and where learners stop.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -45,6 +49,10 @@ export default async function AdminHomePage({
         recentCompletions={overview.recentCompletions}
         publishedCourses={overview.publishedCourses}
       />
+
+      <Suspense fallback={<OverviewCurrentRoundSkeleton />}>
+        <OverviewCurrentRound />
+      </Suspense>
 
       <div className="grid gap-6 lg:grid-cols-2">
         <OverviewCourseStatus courses={overview.courses} />

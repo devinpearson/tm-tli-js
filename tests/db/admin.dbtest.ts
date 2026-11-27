@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { GET as getReport, DELETE as resetProgress } from "@/app/api/admin/reports/route";
-import { PATCH as changeRole, GET as listUsers } from "@/app/api/admin/users/route";
+import { PATCH as changeRole, GET as getUsers } from "@/app/api/admin/users/route";
 import { AUDIT_ACTIONS } from "@/lib/audit";
 
 import {
@@ -19,6 +19,10 @@ import {
 async function patchRole(userId: string, role: string) {
   const response = await changeRole(jsonRequest("/api/admin/users", { userId, role }, "PATCH"));
   return { status: response.status, body: await response.json() };
+}
+
+function listUsers() {
+  return getUsers(request("/api/admin/users"));
 }
 
 async function reset(params: Record<string, string>) {
@@ -65,7 +69,7 @@ describe("GET /api/admin/users", () => {
     await createUser({ name: "C Learner" });
     signIn(admin);
 
-    const users = await (await listUsers()).json();
+    const { users } = await (await listUsers()).json();
 
     expect(users.map((user: { name: string }) => user.name)).toEqual([
       "A Only Admin",
