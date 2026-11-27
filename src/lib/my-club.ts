@@ -15,7 +15,7 @@ import { canonicalClubNumber } from "@/lib/clubs";
 import {
   CLUB_OFFICER_ROLES,
   type ClubOfficerRole,
-  clubOfficerRole,
+  clubOfficerRoles,
   getCurrentRound,
   getTimeZone,
   OFFICERS_TRAINED_GOAL,
@@ -25,7 +25,12 @@ import {
 
 // --- Who may view ----------------------------------------------------------------------------
 
-export type ClubViewer = { clubNumber: string | null; officerRole: string | null };
+export type ClubViewer = {
+  clubNumber: string | null;
+  officerRole: string | null;
+  /** Further roles they hold; any club officer role among them gives access too. */
+  additionalOfficerRoles?: string[] | null;
+};
 
 export type ClubAccess =
   | { allowed: true; clubNumber: string; role: ClubOfficerRole }
@@ -34,11 +39,12 @@ export type ClubAccess =
 
 /**
  * Whether a user may see "My club", from their profile as stored (never the session): they need a
- * valid club number and one of the seven club officer roles. They see that club only.
+ * valid club number and one of the seven club officer roles (main or additional; `role` is the
+ * first of them). They see that club only.
  */
 export function clubAccess(user: ClubViewer | null | undefined): ClubAccess {
   const clubNumber = canonicalClubNumber(user?.clubNumber);
-  const role = clubOfficerRole(user?.officerRole);
+  const role = user ? (clubOfficerRoles(user)[0] ?? null) : null;
   if (clubNumber && role) return { allowed: true, clubNumber, role };
   const missing: ("club" | "officer_role")[] = [];
   if (!clubNumber) missing.push("club");
@@ -187,7 +193,7 @@ export async function loadCanViewClub(userId: string): Promise<boolean> {
   const prisma = await db();
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { clubNumber: true, officerRole: true },
+    select: { clubNumber: true, officerRole: true, additionalOfficerRoles: true },
   });
   return canViewClub(user);
 }
@@ -204,7 +210,7 @@ export async function loadMyClub(
   const prisma = await db();
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { clubNumber: true, clubName: true, officerRole: true },
+    select: { clubNumber: true, clubName: true, officerRole: true, additionalOfficerRoles: true },
   });
   const access = clubAccess(user);
   if (!access.allowed) return { state: "not_officer", missing: access.missing };

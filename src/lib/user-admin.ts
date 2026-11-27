@@ -14,6 +14,7 @@ import { canonicalClubNumber } from "@/lib/clubs";
 import { OFFICER_ROLES } from "@/lib/constants";
 import { getLessonPercent } from "@/lib/courses";
 import { normalizePlace } from "@/lib/leader-scopes";
+import { formatOfficerRoles } from "@/lib/officer-roles";
 import { type Pagination, paginate, parsePage } from "@/lib/reports";
 
 export const USERS_PAGE_SIZE = 50;
@@ -158,7 +159,13 @@ export function userListWhere(query: UserListQuery): Prisma.UserWhereInput {
   if (query.officerRole === NO_OFFICER_ROLE) {
     and.push({ OR: [{ officerRole: null }, { officerRole: "" }] });
   } else if (query.officerRole) {
-    and.push({ officerRole: query.officerRole });
+    // Main or additional role: a Secretary who is also Treasurer shows under both.
+    and.push({
+      OR: [
+        { officerRole: query.officerRole },
+        { additionalOfficerRoles: { has: query.officerRole } },
+      ],
+    });
   }
   if (query.district) and.push({ district: insensitive(query.district) });
   if (query.division) and.push({ division: insensitive(query.division) });
@@ -214,6 +221,8 @@ export const adminProfileSchema = z.object({
   officerRole: z.union([z.enum(OFFICER_ROLES), z.literal("")], {
     error: "Choose an officer role from the list.",
   }),
+  /** Further roles (validateAdditionalOfficerRoles); left as they are when absent. */
+  additionalOfficerRoles: z.array(z.string().max(100)).max(20).optional(),
 });
 
 export type AdminProfileInput = z.infer<typeof adminProfileSchema>;
@@ -225,6 +234,7 @@ export type ProfileFields = {
   division: string | null;
   area: string | null;
   officerRole: string | null;
+  additionalOfficerRoles?: string[];
 };
 
 function clubDescription(fields: ProfileFields): string {
@@ -249,9 +259,13 @@ export function profileChangeSummary(input: {
   const clubBefore = clubDescription(before);
   const clubAfter = clubDescription(after);
   if (clubBefore !== clubAfter) changes.push(`club from ${clubBefore} to ${clubAfter}`);
-  const roleBefore = before.officerRole || "no role";
-  const roleAfter = after.officerRole || "no role";
-  if (roleBefore !== roleAfter) changes.push(`officer role from ${roleBefore} to ${roleAfter}`);
+  const roleBefore = formatOfficerRoles(before) || "no role";
+  const roleAfter = formatOfficerRoles(after) || "no role";
+  const several =
+    (before.additionalOfficerRoles?.length ?? 0) + (after.additionalOfficerRoles?.length ?? 0) > 0;
+  if (roleBefore !== roleAfter) {
+    changes.push(`officer role${several ? "s" : ""} from ${roleBefore} to ${roleAfter}`);
+  }
   if (changes.length === 0) return null;
   const name = input.user.name?.trim();
   const person = name ? `${name} <${input.user.email}>` : input.user.email;
@@ -271,6 +285,7 @@ export const adminUserSelect = {
   division: true,
   area: true,
   officerRole: true,
+  additionalOfficerRoles: true,
   termLabel: true,
   role: true,
   createdAt: true,
@@ -389,6 +404,7 @@ export async function loadTrainingHistory(userId: string) {
         clubNumber: true,
         clubName: true,
         officerRole: true,
+        additionalOfficerRoles: true,
       },
     }),
     prisma.quizAttempt.groupBy({

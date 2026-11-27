@@ -80,6 +80,9 @@ function course(overrides: Partial<CourseWithContent> = {}): CourseWithContent {
     enforceSequence: false,
     officerTraining: false,
     targetRoles: [],
+    publishAt: null,
+    unpublishAt: null,
+    copiedFromId: null,
     createdAt: now,
     updatedAt: now,
     modules: [

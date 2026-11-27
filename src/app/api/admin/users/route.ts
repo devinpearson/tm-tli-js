@@ -27,6 +27,7 @@ const userSelect = {
   clubNumber: true,
   district: true,
   officerRole: true,
+  additionalOfficerRoles: true,
   termLabel: true,
   role: true,
   createdAt: true,

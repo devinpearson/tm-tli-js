@@ -125,3 +125,24 @@ describe("audienceCompletion", () => {
     );
   });
 });
+
+describe("several roles", () => {
+  test("a course for any of the learner's roles is recommended", () => {
+    expect(isRecommendedFor(["Club Treasurer"], ["Club Secretary", "Club Treasurer"])).toBe(true);
+    expect(isRecommendedFor(["Club President"], ["Club Secretary", "Club Treasurer"])).toBe(false);
+    // Officer training for every club officer: a club role among them is enough.
+    expect(isRecommendedFor([], ["Area Director", "Club President"], true)).toBe(true);
+    expect(isRecommendedFor([], [], true)).toBe(false);
+  });
+
+  test("groupByRole takes every role", () => {
+    const items = [{ roles: ["Club Treasurer"] }, { roles: ["Club President"] }];
+    const { recommended, others } = groupByRole(
+      items,
+      ["Club Secretary", "Club Treasurer"],
+      (item) => item.roles,
+    );
+    expect(recommended).toEqual([items[0]]);
+    expect(others).toEqual([items[1]]);
+  });
+});

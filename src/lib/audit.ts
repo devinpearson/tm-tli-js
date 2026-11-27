@@ -39,6 +39,15 @@ export const AUDIT_ACTIONS = {
   // into theirs (src/lib/user-admin.ts, src/lib/user-merge.ts).
   userProfile: "user.profile",
   userMerge: "user.merge",
+  // Written when an admin duplicates a course or copies a module into another course
+  // (src/lib/course-copy.ts).
+  courseDuplicate: "course.duplicate",
+  moduleCopy: "module.copy",
+  // Written by the scheduled publishing job (src/app/api/cron/publish), with no actor.
+  courseScheduledPublish: "course.scheduledPublish",
+  courseScheduledUnpublish: "course.scheduledUnpublish",
+  // Written when an admin saves a training round's result (src/lib/round-snapshots.ts).
+  roundSnapshot: "round.snapshot",
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
@@ -59,7 +68,15 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   [AUDIT_ACTIONS.trainingCreditImport]: "Attendance list imported",
   [AUDIT_ACTIONS.userProfile]: "Club or role corrected",
   [AUDIT_ACTIONS.userMerge]: "Accounts merged",
+  [AUDIT_ACTIONS.courseDuplicate]: "Course duplicated",
+  [AUDIT_ACTIONS.moduleCopy]: "Module copied",
+  [AUDIT_ACTIONS.courseScheduledPublish]: "Course published on schedule",
+  [AUDIT_ACTIONS.courseScheduledUnpublish]: "Course unpublished on schedule",
+  [AUDIT_ACTIONS.roundSnapshot]: "Round result saved",
 };
+
+/** The actor name of entries written by scheduled jobs, which have no account. */
+export const SYSTEM_ACTOR_NAME = "TLI (scheduled job)";
 
 export function auditActionLabel(action: string): string {
   return AUDIT_ACTION_LABELS[action] ?? action;
@@ -139,6 +156,18 @@ export function auditEntryData(input: AuditEntryInput): Prisma.AuditLogUnchecked
     courseId: input.courseId ?? null,
     summary: input.summary,
   };
+}
+
+/** An entry written by a scheduled job: no actor account. */
+export function systemAuditEntryData(input: Omit<AuditEntryInput, "actor">) {
+  return {
+    actorId: null,
+    actorName: SYSTEM_ACTOR_NAME,
+    action: input.action,
+    targetUserId: input.targetUserId ?? null,
+    courseId: input.courseId ?? null,
+    summary: input.summary,
+  } satisfies Prisma.AuditLogUncheckedCreateInput;
 }
 
 /** Writes an entry with the transaction client of the change it records. */

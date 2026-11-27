@@ -25,6 +25,7 @@ import {
 } from "@/lib/admin";
 import { auth } from "@/lib/auth";
 import { OFFICER_ROLES } from "@/lib/constants";
+import { formatOfficerRoles } from "@/lib/officer-roles";
 import { prisma } from "@/lib/prisma";
 import { getTimeZone } from "@/lib/training-rounds";
 import {
@@ -260,7 +261,8 @@ export default async function AdminUsersPage({
                         {[info.club, placeLabel(user)].filter(Boolean).join(" · ")}
                       </p>
                       <p>
-                        {user.officerRole ?? "No role given"} · Last active {info.lastActivity}
+                        {formatOfficerRoles(user) || "No role given"} · Last active{" "}
+                        {info.lastActivity}
                       </p>
                       <div className="flex flex-wrap items-center gap-2">{badges(user, info)}</div>
                       <UserRoleControl
@@ -310,7 +312,7 @@ export default async function AdminUsersPage({
                         ) : null}
                       </TableCell>
                       <TableCell className="align-top whitespace-normal">
-                        {user.officerRole ?? "—"}
+                        {formatOfficerRoles(user) || "—"}
                       </TableCell>
                       <TableCell className="align-top">{info.lastActivity}</TableCell>
                       <TableCell className="align-top whitespace-normal">

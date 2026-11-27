@@ -44,6 +44,7 @@ export async function GET() {
       division: true,
       area: true,
       officerRole: true,
+      additionalOfficerRoles: true,
       termLabel: true,
       role: true,
       emailReminders: true,
@@ -103,6 +104,7 @@ export async function GET() {
           division: true,
           area: true,
           officerRole: true,
+          additionalOfficerRoles: true,
         },
       },
       uploads: {

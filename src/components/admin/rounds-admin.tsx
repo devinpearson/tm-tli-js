@@ -5,6 +5,7 @@ import { useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ButtonLink } from "@/components/ui/button-link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -16,9 +17,13 @@ type RoundRow = {
   startsOn: string;
   endsOn: string;
   status: "current" | "upcoming" | "past";
+  /** "Result saved 28 Feb 2027, 18:02 by Ann Admin <ann@…>", or null when none is saved. */
+  latestResult?: string | null;
 };
 
 type RoundDraft = Pick<RoundRow, "name" | "startsOn" | "endsOn">;
+
+const EMPTY_DRAFT: RoundDraft = { name: "", startsOn: "", endsOn: "" };
 
 const STATUS_LABELS: Record<RoundRow["status"], string> = {
   current: "Current",
@@ -99,6 +104,30 @@ function RoundCard({ round }: { round: RoundRow }) {
   const [draft, setDraft] = useState<RoundDraft>(round);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState<string | null>(null);
+
+  async function saveResult() {
+    setSaving(true);
+    setError(null);
+    setSaved(null);
+    try {
+      const response = await fetch(`/api/admin/rounds/${round.id}/snapshots`, { method: "POST" });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        setError(result.error ?? "Unable to save the round result.");
+        return;
+      }
+      setSaved(
+        `Saved: ${result.summary.clubsMeetingGoal} of ${result.summary.clubs} clubs with 4 or more officers trained.`,
+      );
+      router.refresh();
+    } catch {
+      setError("Unable to save the round result. Check your connection and try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
 
   async function save() {
     setBusy(true);
@@ -140,6 +169,7 @@ function RoundCard({ round }: { round: RoundRow }) {
         </div>
         <CardDescription>
           {formatDay(round.startsOn)} to {formatDay(round.endsOn)}
+          {round.latestResult ? <span className="block">{round.latestResult}</span> : null}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -147,6 +177,11 @@ function RoundCard({ round }: { round: RoundRow }) {
         {error ? (
           <p role="alert" className="text-sm text-destructive">
             {error}
+          </p>
+        ) : null}
+        {saved ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            {saved}
           </p>
         ) : null}
         {confirmingDelete ? (
@@ -207,6 +242,22 @@ function RoundCard({ round }: { round: RoundRow }) {
                 >
                   Edit
                 </Button>
+                {round.status !== "upcoming" ? (
+                  <>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="min-h-11"
+                      disabled={saving}
+                      onClick={saveResult}
+                    >
+                      {saving ? "Saving result..." : "Save round result"}
+                    </Button>
+                    <ButtonLink href={`/admin/rounds/${round.id}/summary`} variant="outline">
+                      One-page summary
+                    </ButtonLink>
+                  </>
+                ) : null}
                 <Button
                   type="button"
                   variant="outline"
@@ -226,7 +277,7 @@ function RoundCard({ round }: { round: RoundRow }) {
 
 export function RoundsAdmin({ rounds }: { rounds: RoundRow[] }) {
   const router = useRouter();
-  const [draft, setDraft] = useState<RoundDraft>({ name: "", startsOn: "", endsOn: "" });
+  const [draft, setDraft] = useState<RoundDraft>(EMPTY_DRAFT);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -236,7 +287,7 @@ export function RoundsAdmin({ rounds }: { rounds: RoundRow[] }) {
     setBusy(false);
     setError(problem);
     if (!problem) {
-      setDraft({ name: "", startsOn: "", endsOn: "" });
+      setDraft(EMPTY_DRAFT);
       router.refresh();
     }
   }

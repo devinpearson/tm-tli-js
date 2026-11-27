@@ -25,6 +25,7 @@ import {
   getCourseBySlug,
   getUserCourseProgress,
   getUserLessonProgress,
+  loadVideoFileBytes,
   mapLessonProgress,
 } from "@/lib/queries";
 import { forWhomLabel } from "@/lib/recommendations";
@@ -49,7 +50,10 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
   const course = preview ? { ...found, enforceSequence: false } : found;
 
   const lessonIds = flattenLessons(course).map((lesson) => lesson.id);
-  const lessonProgressList = await getUserLessonProgress(session.user.id, lessonIds);
+  const [lessonProgressList, videoFileBytes] = await Promise.all([
+    getUserLessonProgress(session.user.id, lessonIds),
+    loadVideoFileBytes(flattenLessons(course)),
+  ]);
   const lessonProgressMap = mapLessonProgress(lessonProgressList);
   // A preview doesn't enrol the admin: no progress row is created, so reports don't count them.
   const courseProgress = preview
@@ -151,6 +155,7 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
           course={state.completed ? { ...course, enforceSequence: false } : course}
           lessonProgressMap={lessonProgressMap}
           courseSlug={course.slug}
+          videoFileBytes={videoFileBytes}
         />
 
         <aside className="space-y-4">

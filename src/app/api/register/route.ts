@@ -4,6 +4,7 @@ import { getClientIp } from "@/lib/client-ip";
 import { getClub, resolveClubSelection } from "@/lib/clubs";
 import { CONSENT_REQUIRED_MESSAGE, termsAcceptance } from "@/lib/legal";
 import { logger } from "@/lib/logger";
+import { validateAdditionalOfficerRoles } from "@/lib/officer-roles";
 import { prisma } from "@/lib/prisma";
 import { createRateLimiter, RATE_LIMITS } from "@/lib/rate-limit";
 import { PENDING_REGISTRATION_CLEANUP_MS } from "@/lib/registration";
@@ -22,6 +23,8 @@ const registerSchema = z.object({
   // comes from the club.
   district: z.string().max(10, "District is too long").optional(),
   officerRole: z.string().optional(),
+  // "Also hold another role?": further roles, checked by validateAdditionalOfficerRoles.
+  additionalOfficerRoles: z.array(z.string().max(100)).max(20).optional(),
   termLabel: z.string().optional(),
   // The "I agree to the Terms of Use and have read the Privacy notice" checkbox. It's about the
   // request, not about who is registered, so refusing it doesn't break the uniform answers.
@@ -46,6 +49,16 @@ export async function POST(request: Request) {
     // A club, when given, must be a real one: its district, division and area come from the
     // Toastmasters reports API (src/lib/clubs.ts). This answer is about the club, not about who
     // is registered, so it can differ. If the API is down the number is kept as typed.
+    // About the request, not who is registered, so it may answer differently.
+    const officerRole = data.officerRole?.trim() || null;
+    const additional = validateAdditionalOfficerRoles(
+      officerRole,
+      data.additionalOfficerRoles ?? [],
+    );
+    if (!additional.ok) {
+      return NextResponse.json({ error: additional.error }, { status: 400 });
+    }
+
     const club = await resolveClubSelection(
       { clubNumber: data.clubNumber, district: data.district },
       getClub,
@@ -67,7 +80,8 @@ export async function POST(request: Request) {
         memberNumber: data.memberNumber.trim(),
         name: data.name.trim(),
         ...club.fields,
-        officerRole: data.officerRole?.trim() || null,
+        officerRole,
+        additionalOfficerRoles: additional.value,
         termLabel: data.termLabel?.trim() || null,
         // Copied to the User when the emailed link is used (createUser in src/lib/auth.ts).
         ...termsAcceptance(new Date(now)),

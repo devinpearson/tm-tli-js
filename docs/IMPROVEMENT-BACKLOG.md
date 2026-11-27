@@ -473,16 +473,28 @@ into this one" (preview, type the duplicate's email, one transaction, audited;
 src/lib/user-merge.ts). Not yet: a merged course that now meets every requirement completes on
 the learner's next progress save, not at merge time.
 
-### 6.8 Course preparation for the next round (M each)
+### 6.8 Course preparation for the next round (M each) — done 27 November 2026
 
 Duplicate a course (with its quizzes and role targets) for next year; shared modules across role
 courses; scheduled publish and unpublish; a round-end snapshot with a one-page summary export.
 
-### 6.9 Smaller items
+Built: "Duplicate for next year" (deep copy, unpublished, audited); "Copy a module from another
+course" instead of live sharing, which would mix progress and completion rules between courses;
+"Publish on" / "Unpublish on" applied by POST /api/cron/publish (CRON_SECRET; the server timer
+must call it hourly, see deploy/README.md); "Save round result" (RoundSnapshot) with a printable
+one-page summary at /admin/rounds/[id]/summary and a CSV.
+
+### 6.9 Smaller items — done 27 November 2026
 
 - More than one officer role per person (small clubs double up), and both roles counted.
 - A video's length and approximate data use on the lesson page, for people on mobile data.
 - A district-leader track: Area and Division Directors' own training rolled up for the 85% target.
+
+Built: up to 3 additional officer roles (registration, profile, admin editor), snapshotted on
+completions; one person counts for each role they hold. Video lessons show length and about how
+much mobile data they use. /admin/leaders rolls up district leaders' training against 85%, with a
+CSV. Not yet: in-person credits count for one role; completions from before this change count for
+the main role only.
 
 ## Suggested order
 

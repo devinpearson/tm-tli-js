@@ -11,11 +11,12 @@ import { requireAdmin } from "@/lib/admin";
 import { auth } from "@/lib/auth";
 import { formatStatus } from "@/lib/courses";
 import { loadLeaderScopes, scopeLabelWithDistrict, suggestedScope } from "@/lib/leader-scopes";
+import { formatOfficerRoles } from "@/lib/officer-roles";
 import { prisma } from "@/lib/prisma";
 import { listUserCredits } from "@/lib/training-credits";
 import {
   CLUB_OFFICER_ROLES,
-  clubOfficerRole,
+  clubOfficerRoles,
   defaultReportRound,
   formatRoundDate,
   getTimeZone,
@@ -54,6 +55,7 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
       division: true,
       area: true,
       officerRole: true,
+      additionalOfficerRoles: true,
       role: true,
     },
   });
@@ -103,7 +105,7 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
         .filter(Boolean)
         .join(" · ") || "Not given",
     ],
-    ["Officer role", user.officerRole ?? "Not given"],
+    ["Officer role", formatOfficerRoles(user) || "Not given"],
     ["Access", user.role === "ADMIN" ? "Admin" : "Learner"],
   ];
 
@@ -198,7 +200,7 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
                       </Link>
                     </p>
                     <p className="text-xs text-muted-foreground break-words">
-                      Earned as {completion.officerRole ?? "no role"} of{" "}
+                      Earned as {formatOfficerRoles(completion) || "no role"} of{" "}
                       {clubLabel(completion) ?? "no club"}
                     </p>
                   </li>
@@ -248,6 +250,7 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
           division: user.division,
           area: user.area,
           officerRole: user.officerRole,
+          additionalOfficerRoles: user.additionalOfficerRoles,
         }}
       />
       <TrainingCredits
@@ -265,7 +268,8 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
         roles={CLUB_OFFICER_ROLES}
         defaults={{
           clubNumber: user.clubNumber ?? "",
-          officerRole: clubOfficerRole(user.officerRole) ?? "",
+          // A credit names one role; someone holding two can be credited for the first here.
+          officerRole: clubOfficerRoles(user)[0] ?? "",
         }}
       />
       <LeaderAccess

@@ -6,6 +6,7 @@ import {
   History,
   LayoutDashboard,
   Upload,
+  UserCheck,
   Users,
 } from "lucide-react";
 import Link from "next/link";
@@ -21,6 +22,7 @@ const links = [
   { href: "/admin/users", label: "Users", icon: Users },
   { href: "/admin/reports", label: "Reports", icon: BarChart3 },
   { href: "/admin/clubs", label: "Clubs", icon: Building2 },
+  { href: "/admin/leaders", label: "District leaders", icon: UserCheck },
   { href: "/admin/rounds", label: "Training rounds", icon: CalendarRange },
   { href: "/admin/uploads", label: "Uploads", icon: Upload },
   { href: "/admin/audit", label: "Audit log", icon: History },

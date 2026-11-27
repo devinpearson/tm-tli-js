@@ -7,9 +7,9 @@ import { lessonSetupProblem } from "@/lib/lesson-setup";
 import { CourseSettingsSection } from "./course-editor/course-settings";
 import { DeleteCourseSection } from "./course-editor/delete-course";
 import { ModulesSection } from "./course-editor/modules-section";
-import type { CourseRecord, EditorImpact } from "./course-editor/types";
+import type { CopySourceCourse, CourseRecord, EditorImpact } from "./course-editor/types";
 
-export type { CourseRecord, EditorImpact } from "./course-editor/types";
+export type { CopySourceCourse, CourseRecord, EditorImpact } from "./course-editor/types";
 
 /**
  * The course editor: settings, modules and lessons, and deleting the course. The pieces live in
@@ -23,9 +23,15 @@ export type { CourseRecord, EditorImpact } from "./course-editor/types";
 export function CourseEditor({
   initialCourse,
   impact,
+  timeZone,
+  copySources,
 }: {
   initialCourse: CourseRecord;
   impact: EditorImpact;
+  /** The district's time zone (TLI_TIME_ZONE), for the schedule fields. */
+  timeZone: string;
+  /** Other courses and their modules, for copying a module in. */
+  copySources: CopySourceCourse[];
 }) {
   const { modules: initialModules, ...initialSettings } = initialCourse;
   const [settings, setSettings] = useState(initialSettings);
@@ -40,6 +46,7 @@ export function CourseEditor({
       <CourseSettingsSection
         initial={initialSettings}
         lessonProblems={lessonProblems}
+        timeZone={timeZone}
         onSaved={setSettings}
       />
       <ModulesSection
@@ -47,6 +54,7 @@ export function CourseEditor({
         modules={modules}
         setModules={(update) => setModules(update)}
         impact={impact}
+        copySources={copySources}
       />
       <DeleteCourseSection
         courseId={settings.id}

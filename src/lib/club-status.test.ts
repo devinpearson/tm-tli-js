@@ -9,6 +9,7 @@ import {
   officialTrainedCount,
   onlyClubs,
   outstandingOfficers,
+  outstandingPeople,
   roleStatusLabel,
   summarizeClubStatus,
   trainedInPersonOnly,
@@ -354,5 +355,81 @@ describe("in-person training credits", () => {
     expect(line).toContain('"Bob Jones #100 [in person]"');
     expect(line).toContain('"Trained (in person)"');
     expect(line.endsWith('"1"')).toBe(true);
+  });
+});
+
+describe("more than one officer role per person", () => {
+  test("a completion counts for each role in its snapshot, so one person fills two of seven", () => {
+    const [row] = buildClubStatus({
+      completions: [
+        completion({
+          userId: "sec",
+          name: "Sam Lee",
+          officerRole: "Club Secretary",
+          additionalOfficerRoles: ["Club Treasurer"],
+        }),
+      ],
+      officers: [],
+      round,
+    });
+    expect(role(row, "Club Secretary").status).toBe("trained");
+    expect(role(row, "Club Treasurer").status).toBe("trained");
+    expect(row.trainedCount).toBe(2);
+    expect(row.otherCompletions).toEqual([]);
+  });
+
+  test("a district role with an additional club role counts for the club role", () => {
+    const [row] = buildClubStatus({
+      completions: [
+        completion({
+          officerRole: "Area Director",
+          additionalOfficerRoles: ["Club President"],
+        }),
+      ],
+      officers: [],
+      round,
+    });
+    expect(role(row, "Club President").status).toBe("trained");
+    expect(row.trainedCount).toBe(1);
+    expect(row.otherCompletions).toEqual([]);
+  });
+
+  test("outstanding for each role on the profile, but counted once as a person", () => {
+    const rows = buildClubStatus({
+      completions: [],
+      officers: [
+        officer({
+          officerRole: "Club Secretary",
+          additionalOfficerRoles: ["Club Treasurer"],
+          startedOfficerTraining: true,
+        }),
+      ],
+      round,
+    });
+    const [row] = rows;
+    expect(role(row, "Club Secretary").status).toBe("in_progress");
+    expect(role(row, "Club Treasurer").status).toBe("in_progress");
+    expect(outstandingOfficers(row)).toHaveLength(2);
+    expect(outstandingPeople(row)).toEqual([
+      {
+        userId: "o1",
+        name: "Bob Jones",
+        role: "Club Secretary",
+        status: "in_progress",
+        roles: ["Club Secretary", "Club Treasurer"],
+      },
+    ]);
+    expect(summarizeClubStatus(rows).officersOutstanding).toBe(1);
+  });
+
+  test("the CSV names every role of a completion that doesn't count", () => {
+    const rows = buildClubStatus({
+      completions: [
+        completion({ officerRole: "Area Director", additionalOfficerRoles: ["Other"] }),
+      ],
+      officers: [],
+      round,
+    });
+    expect(clubStatusCsv(rows, "Round")).toContain("Ann Smith #100 (Area Director + Other)");
   });
 });

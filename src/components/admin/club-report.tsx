@@ -17,6 +17,7 @@ import {
   type RoleStatus,
   roleStatusLabel,
 } from "@/lib/club-status";
+import { formatOfficerRoles } from "@/lib/officer-roles";
 import {
   CLUB_OFFICER_ROLES,
   type ClubOfficerRole,
@@ -312,7 +313,7 @@ function OtherCompletions({ club }: { club: ClubStatusRow }) {
     <p className="text-xs text-muted-foreground">
       Not counted (not a club officer role):{" "}
       {club.otherCompletions
-        .map((person) => `${person.name} (${person.officerRole?.trim() || "no role given"})`)
+        .map((person) => `${person.name} (${formatOfficerRoles(person) || "no role given"})`)
         .join(", ")}
     </p>
   );

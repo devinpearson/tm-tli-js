@@ -190,3 +190,23 @@ describe("clubReminderActions", () => {
     expect("endpoint" in rateLimited).toBe(false);
   });
 });
+
+describe("buildClubReminderEmail with several roles", () => {
+  test("names every role the person is outstanding for", () => {
+    const email = buildClubReminderEmail({
+      officer: {
+        name: "Sipho Ndlovu",
+        role: "Club Secretary",
+        roles: ["Club Secretary", "Club Treasurer"],
+        status: "registered",
+      },
+      club,
+      roundName: "June–August 2026",
+      roundEndsOn: new Date("2026-08-31Z"),
+      senderName: "Ann Admin",
+      origin: "https://tli.example.test/",
+      unsubscribeUrl: "https://tli.example.test/unsubscribe?token=abc",
+    });
+    expect(email.text).toContain("You're listed as Club Secretary and Club Treasurer");
+  });
+});

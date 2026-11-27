@@ -162,3 +162,16 @@ describe("buildMyClubView", () => {
     expect(empty.needed).toBe(4);
   });
 });
+
+describe("additional roles and My club", () => {
+  test("an additional club officer role gives access", () => {
+    expect(
+      clubAccess({
+        clubNumber: "1234",
+        officerRole: "Area Director",
+        additionalOfficerRoles: ["Club Treasurer"],
+      }),
+    ).toEqual({ allowed: true, clubNumber: "1234", role: "Club Treasurer" });
+    expect(canViewClub({ clubNumber: "1234", officerRole: "Area Director" })).toBe(false);
+  });
+});

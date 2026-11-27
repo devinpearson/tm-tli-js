@@ -12,6 +12,7 @@ import type { CourseProgressStatus, LessonType } from "@prisma/client";
 import { canonicalClubNumber } from "@/lib/clubs";
 import { formatStatus } from "@/lib/courses";
 import type { CsvValue } from "@/lib/csv";
+import { formatOfficerRoles } from "@/lib/officer-roles";
 
 export const REPORT_PAGE_SIZE = 50;
 
@@ -155,6 +156,8 @@ export type ReportDbRow = {
   clubName: string | null;
   district: string | null;
   officerRole: string | null;
+  /** Absent in rows from before 6.9's column (and in older test fixtures). */
+  additionalOfficerRoles?: string[] | null;
   courseId: string;
   courseTitle: string;
   status: CourseProgressStatus;
@@ -176,6 +179,7 @@ export type ReportRow = {
   clubNumber: string;
   clubName: string;
   district: string;
+  /** Every role they hold: "Club Secretary + Club Treasurer". */
   officerRole: string;
   courseId: string;
   courseTitle: string;
@@ -200,7 +204,7 @@ export function toReportRow(row: ReportDbRow): ReportRow {
     clubNumber: row.clubNumber ?? "",
     clubName: row.clubName ?? "",
     district: row.district ?? "",
-    officerRole: row.officerRole ?? "",
+    officerRole: formatOfficerRoles(row),
     courseId: row.courseId,
     courseTitle: row.courseTitle,
     status: row.status,

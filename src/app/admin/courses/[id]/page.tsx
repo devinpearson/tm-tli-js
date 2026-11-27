@@ -1,12 +1,44 @@
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
-import { CourseEditor, type EditorImpact } from "@/components/admin/course-editor";
+import {
+  type CopySourceCourse,
+  CourseEditor,
+  type EditorImpact,
+} from "@/components/admin/course-editor";
+import { DuplicateCourseButton } from "@/components/admin/course-editor/duplicate-course";
 import { ButtonLink } from "@/components/ui/button-link";
 import { requireAdmin } from "@/lib/admin";
 import { auth } from "@/lib/auth";
 import { loadCourseImpact } from "@/lib/course-editing";
 import { prisma } from "@/lib/prisma";
 import { getCourseAdmin } from "@/lib/queries";
+import { getTimeZone } from "@/lib/training-rounds";
+
+/** The other courses and their modules, for "Copy a module from another course". */
+async function loadCopySources(courseId: string): Promise<CopySourceCourse[]> {
+  const courses = await prisma.course.findMany({
+    where: { id: { not: courseId } },
+    orderBy: { title: "asc" },
+    select: {
+      id: true,
+      title: true,
+      modules: {
+        orderBy: { sortOrder: "asc" },
+        select: { id: true, title: true, _count: { select: { lessons: true } } },
+      },
+    },
+  });
+  return courses.map((course) => ({
+    id: course.id,
+    title: course.title,
+    modules: course.modules.map((module) => ({
+      id: module.id,
+      title: module.title,
+      lessons: module._count.lessons,
+    })),
+  }));
+}
 
 /** Learners with progress per module and per lesson, for the delete confirmations. */
 async function loadEditorImpact(courseId: string): Promise<EditorImpact> {
@@ -43,7 +75,16 @@ export default async function AdminCourseDetailPage({
   const { id } = await params;
   const course = await getCourseAdmin(id);
   if (!course) notFound();
-  const impact = await loadEditorImpact(course.id);
+  const [impact, copySources, copiedFrom] = await Promise.all([
+    loadEditorImpact(course.id),
+    loadCopySources(course.id),
+    course.copiedFromId
+      ? prisma.course.findUnique({
+          where: { id: course.copiedFromId },
+          select: { id: true, title: true },
+        })
+      : null,
+  ]);
 
   return (
     <div className="space-y-6">
@@ -56,13 +97,39 @@ export default async function AdminCourseDetailPage({
               ? "This course is published: learners see changes straight away."
               : "This course is a draft: only admins can open it, through Preview."}
           </p>
+          {copiedFrom ? (
+            <p className="mt-1 text-sm text-muted-foreground">
+              Duplicated from{" "}
+              <Link href={`/admin/courses/${copiedFrom.id}`} className="underline">
+                {copiedFrom.title}
+              </Link>
+              .
+            </p>
+          ) : null}
         </div>
-        <ButtonLink href={`/courses/${course.slug}`} variant="outline" className="w-full md:w-auto">
-          {course.published ? "View as a learner" : "Preview"}
-        </ButtonLink>
+        <div className="flex flex-col gap-2 md:flex-row">
+          <DuplicateCourseButton courseId={course.id} title={course.title} />
+          <ButtonLink
+            href={`/courses/${course.slug}`}
+            variant="outline"
+            className="w-full md:w-auto"
+          >
+            {course.published ? "View as a learner" : "Preview"}
+          </ButtonLink>
+        </div>
       </div>
       {/* Keyed by course so a refresh after saving doesn't reset what's being edited. */}
-      <CourseEditor key={course.id} initialCourse={course} impact={impact} />
+      <CourseEditor
+        key={course.id}
+        initialCourse={{
+          ...course,
+          publishAt: course.publishAt?.toISOString() ?? null,
+          unpublishAt: course.unpublishAt?.toISOString() ?? null,
+        }}
+        impact={impact}
+        timeZone={getTimeZone()}
+        copySources={copySources}
+      />
     </div>
   );
 }

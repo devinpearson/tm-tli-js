@@ -37,6 +37,7 @@ export type PendingAccountFields = {
   division: string | null;
   area: string | null;
   officerRole: string | null;
+  additionalOfficerRoles: string[];
   termLabel: string | null;
   termsVersion: string | null;
   termsAcceptedAt: Date | null;
@@ -56,6 +57,7 @@ export function userFieldsFromPending(pending: PendingAccountFields): PendingAcc
     division: pending.division,
     area: pending.area,
     officerRole: pending.officerRole,
+    additionalOfficerRoles: pending.additionalOfficerRoles,
     termLabel: pending.termLabel,
     termsVersion: pending.termsVersion,
     termsAcceptedAt: pending.termsAcceptedAt,

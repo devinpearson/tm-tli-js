@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { OFFICER_ROLES } from "@/lib/constants";
+import { officerRolesOf, type RoleHolder } from "@/lib/officer-roles";
 
 /**
  * Club officer training rounds (Distinguished Club Program goal 9: at least four of the seven
@@ -188,6 +189,19 @@ export function clubOfficerRole(role: string | null | undefined): ClubOfficerRol
   return CLUB_OFFICER_ROLES.find((item) => item.toLowerCase() === normalized) ?? null;
 }
 
+/**
+ * Every club officer role a person holds (main role first), each once. Toastmasters counts
+ * officer training per office, so someone holding two club offices fills both once trained.
+ */
+export function clubOfficerRoles(holder: RoleHolder | null | undefined): ClubOfficerRole[] {
+  const roles: ClubOfficerRole[] = [];
+  for (const value of officerRolesOf(holder)) {
+    const role = clubOfficerRole(value);
+    if (role && !roles.includes(role)) roles.push(role);
+  }
+  return roles;
+}
+
 /** The learner snapshot on a CourseCompletion, as the report needs it. */
 export type ReportCompletion = {
   userId: string;
@@ -199,6 +213,8 @@ export type ReportCompletion = {
   division: string | null;
   area: string | null;
   officerRole: string | null;
+  /** Further roles held at completion (CourseCompletion.additionalOfficerRoles); credits have none. */
+  additionalOfficerRoles?: string[];
   courseTitle: string;
   completedAt: Date;
   /**
@@ -214,6 +230,8 @@ export type TrainedPerson = {
   memberNumber: string;
   /** The role from their most recent completion in the round. */
   officerRole: string | null;
+  /** The additional roles from that same completion; they count too. */
+  additionalOfficerRoles?: string[];
   /** Officer-training courses finished online this round; empty when only credited in person. */
   courses: string[];
   lastCompletedAt: Date;
@@ -258,7 +276,9 @@ export type ClubRow = {
  *
  * - Club details (name, district, division, area) come from the club's most recent completion.
  * - A person counts once per club per round, whatever number of officer-training courses they
- *   finished, under the role of their most recent completion in the round.
+ *   finished, under the roles of their most recent completion in the round: the main role and
+ *   any additional ones. Toastmasters counts officer training per office, so one person holding
+ *   two offices covers both (two of the seven).
  * - A role is covered when at least one person holds it; the goal is met with four roles.
  * - In-person training credits (entries with `credit`) count exactly like completions; their
  *   reasons go in `inPerson` rather than `courses`.
@@ -279,6 +299,7 @@ export function buildClubReport(completions: ReportCompletion[]): ClubRow[] {
     let person = club.people.get(completion.userId);
     if (person) {
       person.officerRole = completion.officerRole;
+      person.additionalOfficerRoles = completion.additionalOfficerRoles ?? [];
       person.name = completion.name;
       person.lastCompletedAt = completion.completedAt;
     } else {
@@ -287,6 +308,7 @@ export function buildClubReport(completions: ReportCompletion[]): ClubRow[] {
         name: completion.name,
         memberNumber: completion.memberNumber,
         officerRole: completion.officerRole,
+        additionalOfficerRoles: completion.additionalOfficerRoles ?? [],
         courses: [],
         lastCompletedAt: completion.completedAt,
       };
@@ -304,7 +326,7 @@ export function buildClubReport(completions: ReportCompletion[]): ClubRow[] {
     const people = [...club.people.values()].sort((a, b) => a.name.localeCompare(b.name));
     const roles = CLUB_OFFICER_ROLES.map((role) => ({
       role,
-      people: people.filter((person) => clubOfficerRole(person.officerRole) === role),
+      people: people.filter((person) => clubOfficerRoles(person).includes(role)),
     }));
     const rolesCovered = roles.filter((role) => role.people.length > 0).length;
     rows.push({
@@ -316,7 +338,7 @@ export function buildClubReport(completions: ReportCompletion[]): ClubRow[] {
       roles,
       rolesCovered,
       meetsGoal: key !== "" && rolesCovered >= OFFICERS_TRAINED_GOAL,
-      otherCompletions: people.filter((person) => !clubOfficerRole(person.officerRole)),
+      otherCompletions: people.filter((person) => clubOfficerRoles(person).length === 0),
     });
   }
 
@@ -512,6 +534,7 @@ export async function loadRoundCompletions(round: RoundDates): Promise<ReportCom
       division: true,
       area: true,
       officerRole: true,
+      additionalOfficerRoles: true,
       courseTitle: true,
       completedAt: true,
     },

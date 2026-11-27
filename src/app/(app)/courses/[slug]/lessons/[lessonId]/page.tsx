@@ -35,8 +35,10 @@ import {
   ensureCourseProgress,
   getLessonWithCourse,
   getUserLessonProgress,
+  loadVideoFileBytes,
   mapLessonProgress,
 } from "@/lib/queries";
+import { MOBILE_DATA_HINT, videoDataLabel } from "@/lib/video-data";
 
 export default async function LessonPage({
   params,
@@ -109,6 +111,12 @@ export default async function LessonPage({
     trackProgress: !preview,
   };
   const transcript = isVideo && !locked ? lessonData.transcript?.trim() : null;
+  // "12 min video · about 90 MB on mobile data", from uploaded file sizes where we have them.
+  const videoFileBytes = await loadVideoFileBytes(lessons);
+  const videoData =
+    isVideo && !locked ? videoDataLabel(lessonData, videoFileBytes[lessonId]) : null;
+  // Vimeo and YouTube let viewers pick a lower quality; an uploaded MP4 has one.
+  const qualityHint = videoData && lessonData.mediaType !== "LOCAL";
 
   // Sent to the browser for the lesson list: reading text replaced by a same-length stand-in.
   const outlineCourse = withoutReadingText(course);
@@ -130,6 +138,7 @@ export default async function LessonPage({
           currentLessonId={lessonId}
           courseSlug={course.slug}
           coursePercent={coursePercent}
+          videoFileBytes={videoFileBytes}
         />
       </div>
 
@@ -213,6 +222,12 @@ export default async function LessonPage({
             {isVideo || locked ? (
               <h2 className="text-xl font-semibold">{lessonData.title}</h2>
             ) : null}
+            {videoData ? (
+              <p className="mt-1 text-sm text-muted-foreground">
+                {videoData}
+                {qualityHint ? <span className="block">{MOBILE_DATA_HINT}</span> : null}
+              </p>
+            ) : null}
             {transcript ? (
               <details className="group mt-4 rounded-lg border">
                 <summary className="flex min-h-11 cursor-pointer items-center px-4 py-2 font-medium">
@@ -272,6 +287,7 @@ export default async function LessonPage({
             lessonProgressMap={lessonProgressMap}
             currentLessonId={lessonId}
             courseSlug={course.slug}
+            videoFileBytes={videoFileBytes}
           />
         </aside>
       </div>

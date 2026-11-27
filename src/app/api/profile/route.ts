@@ -5,6 +5,7 @@ import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { getClub, resolveClubSelection } from "@/lib/clubs";
 import { logger } from "@/lib/logger";
+import { validateAdditionalOfficerRoles } from "@/lib/officer-roles";
 import { prisma } from "@/lib/prisma";
 
 const profileSchema = z.object({
@@ -14,6 +15,9 @@ const profileSchema = z.object({
   // comes from the club.
   district: z.string().max(10).optional(),
   officerRole: z.string().optional(),
+  // Further roles ("Also hold another role?"). Left as they are when absent, unless the main role
+  // is cleared, which clears them too.
+  additionalOfficerRoles: z.array(z.string().max(100)).max(20).optional(),
   termLabel: z.string().optional(),
   // Reminder emails about unfinished courses (src/lib/reminders.ts). Left as it is when absent.
   emailReminders: z.boolean().optional(),
@@ -30,6 +34,7 @@ function profileJson(user: User) {
     division: user.division ?? "",
     area: user.area ?? "",
     officerRole: user.officerRole ?? "",
+    additionalOfficerRoles: user.additionalOfficerRoles,
     termLabel: user.termLabel ?? "",
     emailReminders: user.emailReminders,
     role: user.role,
@@ -65,7 +70,14 @@ export async function PATCH(request: Request) {
 
     const current = await prisma.user.findUnique({
       where: { id: session.user.id },
-      select: { clubNumber: true, clubName: true, district: true, division: true, area: true },
+      select: {
+        clubNumber: true,
+        clubName: true,
+        district: true,
+        division: true,
+        area: true,
+        additionalOfficerRoles: true,
+      },
     });
     if (!current) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
@@ -73,6 +85,15 @@ export async function PATCH(request: Request) {
 
     // Same rules as registration (src/lib/clubs.ts): a new club must exist; an unchanged one is
     // kept even when it can't be checked, so editing your name never fails over your club.
+    const officerRole = data.officerRole?.trim() || null;
+    const additional = validateAdditionalOfficerRoles(
+      officerRole,
+      data.additionalOfficerRoles ?? (officerRole ? current.additionalOfficerRoles : []),
+    );
+    if (!additional.ok) {
+      return NextResponse.json({ error: additional.error }, { status: 400 });
+    }
+
     const club = await resolveClubSelection(
       { clubNumber: data.clubNumber, district: data.district },
       getClub,
@@ -87,7 +108,8 @@ export async function PATCH(request: Request) {
       data: {
         name: data.name,
         ...club.fields,
-        officerRole: data.officerRole || null,
+        officerRole,
+        additionalOfficerRoles: additional.value,
         termLabel: data.termLabel || null,
         ...(data.emailReminders === undefined ? {} : { emailReminders: data.emailReminders }),
       },

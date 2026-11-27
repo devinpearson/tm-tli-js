@@ -33,43 +33,47 @@ enum LessonMediaType {
 }
 
 model User {
-  id            String    @id @default(cuid())
-  name          String
-  email         String    @unique
-  emailVerified DateTime?
-  image         String?
-  memberNumber  String    @unique
-  clubNumber    String?
+  id                     String    @id @default(cuid())
+  name                   String
+  email                  String    @unique
+  emailVerified          DateTime?
+  image                  String?
+  memberNumber           String    @unique
+  clubNumber             String?
   /// Club name, division and area as the Toastmasters reports API gave them when the club was
   /// chosen (src/lib/clubs.ts). clubNumber is canonical: no leading zeros.
-  clubName      String?
-  district      String?
-  division      String?
-  area          String?
-  officerRole   String?
-  termLabel     String?
-  role          Role      @default(LEARNER)
+  clubName               String?
+  district               String?
+  division               String?
+  area                   String?
+  officerRole            String?
+  /// Further club officer roles the person holds as well (small clubs double up). officerRole
+  /// stays the main one; each role here counts for officer training too.
+  additionalOfficerRoles String[]  @default([])
+  termLabel              String?
+  role                   Role      @default(LEARNER)
   /// Reminder emails about unfinished courses. Turned off from the profile or the one-click
   /// unsubscribe link in each reminder. Sign-in and completion emails are always sent.
-  emailReminders Boolean  @default(true)
+  emailReminders         Boolean   @default(true)
   /// Which Terms of Use / Privacy notice version the person accepted, and when (src/lib/legal.ts).
-  termsVersion    String?
-  termsAcceptedAt DateTime?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  termsVersion           String?
+  termsAcceptedAt        DateTime?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
 
   accounts        Account[]
   sessions        Session[]
   courseProgress  CourseProgress[]
   lessonProgress  LessonProgress[]
   completions     CourseCompletion[]
-  auditEntries    AuditLog[] @relation("AuditActor")
+  auditEntries    AuditLog[]         @relation("AuditActor")
   uploads         Upload[]
   quizAttempts    QuizAttempt[]
-  leaderScopes    LeaderScope[]  @relation("LeaderScopeUser")
+  leaderScopes    LeaderScope[]      @relation("LeaderScopeUser")
   clubReminders   ClubReminder[]
-  trainingCredits TrainingCredit[] @relation("TrainingCreditUser")
-  creditsGranted  TrainingCredit[] @relation("TrainingCreditGrantor")
+  trainingCredits TrainingCredit[]   @relation("TrainingCreditUser")
+  creditsGranted  TrainingCredit[]   @relation("TrainingCreditGrantor")
+  roundSnapshots  RoundSnapshot[]
 }
 
 model Account {
@@ -108,23 +112,29 @@ model VerificationToken {
 }
 
 model Course {
-  id                    String   @id @default(cuid())
+  id                    String    @id @default(cuid())
   title                 String
-  slug                  String   @unique
+  slug                  String    @unique
   objectives            String?
-  estimatedMinutes      Int      @default(60)
-  published             Boolean  @default(false)
-  minWatchPercent       Int      @default(90)
+  estimatedMinutes      Int       @default(60)
+  published             Boolean   @default(false)
+  minWatchPercent       Int       @default(90)
   minTotalPlayedSeconds Int?
-  requireAttestation    Boolean  @default(true)
-  enforceSequence       Boolean  @default(false)
+  requireAttestation    Boolean   @default(true)
+  enforceSequence       Boolean   @default(false)
   /// Completions count towards club officer training rounds (TrainingRound).
-  officerTraining       Boolean  @default(false)
+  officerTraining       Boolean   @default(false)
   /// Officer roles (OFFICER_ROLES in src/lib/constants.ts) the course is meant for. Empty means
   /// everyone. Learners still see every published course; matching ones are recommended first.
-  targetRoles           String[] @default([])
-  createdAt             DateTime @default(now())
-  updatedAt             DateTime @updatedAt
+  targetRoles           String[]  @default([])
+  /// Scheduled publishing: the course is published from publishAt and unpublished from
+  /// unpublishAt (src/app/api/cron/*). Either may be empty.
+  publishAt             DateTime?
+  unpublishAt           DateTime?
+  /// The course this one was duplicated from, if any (for next year's version).
+  copiedFromId          String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
 
   modules        Module[]
   courseProgress CourseProgress[]
@@ -234,21 +244,22 @@ model Attestation {
 /// once they do (see createUser in src/lib/auth.ts), so an email address someone doesn't control
 /// can't be registered, and member numbers can't be claimed by typing them in.
 model PendingRegistration {
-  id           String   @id @default(cuid())
-  email        String   @unique
-  memberNumber String
-  name         String
-  clubNumber   String?
-  clubName     String?
-  district     String?
-  division     String?
-  area         String?
-  officerRole  String?
-  termLabel    String?
-  termsVersion    String?
-  termsAcceptedAt DateTime?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id                     String    @id @default(cuid())
+  email                  String    @unique
+  memberNumber           String
+  name                   String
+  clubNumber             String?
+  clubName               String?
+  district               String?
+  division               String?
+  area                   String?
+  officerRole            String?
+  additionalOfficerRoles String[]  @default([])
+  termLabel              String?
+  termsVersion           String?
+  termsAcceptedAt        DateTime?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
 
   @@index([updatedAt])
 }
@@ -267,14 +278,16 @@ model CourseCompletion {
   /// Printed on the certificate and checked at /verify/<code>.
   certificateCode String   @unique
 
-  name         String
-  memberNumber String
-  clubNumber   String?
-  clubName     String?
-  district     String?
-  division     String?
-  area         String?
-  officerRole  String?
+  name                   String
+  memberNumber           String
+  clubNumber             String?
+  clubName               String?
+  district               String?
+  division               String?
+  area                   String?
+  officerRole            String?
+  /// The person's additional officer roles at completion; the completion counts for each.
+  additionalOfficerRoles String[] @default([])
 
   createdAt DateTime @default(now())
 
@@ -297,19 +310,37 @@ model TrainingRound {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  credits TrainingCredit[]
+  credits   TrainingCredit[]
+  snapshots RoundSnapshot[]
 
   @@index([startsOn])
+}
+
+/// The officer training result of a round, frozen when an admin closes it (usually at round end),
+/// so the summary stays as it was even when profiles, courses or credits change later.
+model RoundSnapshot {
+  id          String   @id @default(cuid())
+  roundId     String
+  /// The club status rows and summary as they were (src/lib/round-snapshots.ts defines the shape).
+  data        Json
+  takenById   String?
+  takenByName String
+  createdAt   DateTime @default(now())
+
+  round   TrainingRound @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  takenBy User?         @relation(fields: [takenById], references: [id], onDelete: SetNull)
+
+  @@index([roundId, createdAt])
 }
 
 /// Admin actions that change someone else's records, such as resetting a learner's progress or
 /// changing a role. Written by src/lib/audit.ts; kept when the actor's account is deleted.
 model AuditLog {
-  id        String   @id @default(cuid())
-  actorId   String?
+  id           String   @id @default(cuid())
+  actorId      String?
   /// The actor's name and email at the time, so the entry stays readable without the account.
-  actorName String
-  action    String
+  actorName    String
+  action       String
   /// Who or what was affected, as ids plus a human-readable summary.
   targetUserId String?
   courseId     String?
@@ -420,14 +451,14 @@ model LeaderScope {
 /// A reminder sent to a club's officers who haven't finished officer training in a round, so
 /// reminders can be rate-limited and shown ("last reminded 3 days ago by …").
 model ClubReminder {
-  id          String   @id @default(cuid())
-  clubNumber  String
-  roundId     String?
-  sentById    String?
+  id         String   @id @default(cuid())
+  clubNumber String
+  roundId    String?
+  sentById   String?
   /// The sender's name at the time, so the entry stays readable without the account.
-  sentByName  String
-  recipients  Int
-  createdAt   DateTime @default(now())
+  sentByName String
+  recipients Int
+  createdAt  DateTime @default(now())
 
   sentBy User? @relation(fields: [sentById], references: [id], onDelete: SetNull)
 

@@ -6,6 +6,7 @@ import { signIn } from "next-auth/react";
 import { useState } from "react";
 import { SENT_TO_KEY } from "@/components/auth/login-form";
 import { ClubPicker, type PickedClub } from "@/components/clubs/club-picker";
+import { AdditionalRolesField } from "@/components/profile/additional-roles-field";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -34,6 +35,7 @@ export function RegisterForm({ initialError = null }: { initialError?: string | 
     termLabel: "",
   });
 
+  const [additionalOfficerRoles, setAdditionalOfficerRoles] = useState<string[]>([]);
   const [club, setClub] = useState<PickedClub | null>(null);
   const [clubUnpicked, setClubUnpicked] = useState(false);
   const [acceptTerms, setAcceptTerms] = useState(false);
@@ -62,6 +64,9 @@ export function RegisterForm({ initialError = null }: { initialError?: string | 
         body: JSON.stringify({
           ...form,
           officerRole: form.officerRole || undefined,
+          additionalOfficerRoles: form.officerRole
+            ? additionalOfficerRoles.filter((role) => role !== form.officerRole)
+            : [],
           // The server looks the club up and fills in its district, division and area.
           clubNumber: club?.clubNumber ?? "",
           district: club?.district ?? "",
@@ -167,6 +172,11 @@ export function RegisterForm({ initialError = null }: { initialError?: string | 
               </SelectContent>
             </Select>
           </div>
+          <AdditionalRolesField
+            mainRole={form.officerRole}
+            value={additionalOfficerRoles}
+            onChange={setAdditionalOfficerRoles}
+          />
           <div className="space-y-2">
             <Label htmlFor="termLabel">Term</Label>
             <Input

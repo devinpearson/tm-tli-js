@@ -62,6 +62,9 @@ export type CourseSettings = {
   officerTraining: boolean;
   /** Officer roles the course is recommended for; empty means everyone. */
   targetRoles: string[];
+  /** Scheduled publish and unpublish instants (ISO 8601), or null. */
+  publishAt: string | null;
+  unpublishAt: string | null;
 };
 
 export type CourseRecord = CourseSettings & { modules: ModuleRecord[] };
@@ -73,4 +76,11 @@ export type EditorImpact = {
   learnersByModule: Record<string, number>;
   /** Learners with progress on the lesson, by lesson id. */
   learnersByLesson: Record<string, number>;
+};
+
+/** Another course's modules, for "Copy a module from another course". */
+export type CopySourceCourse = {
+  id: string;
+  title: string;
+  modules: { id: string; title: string; lessons: number }[];
 };

@@ -23,17 +23,21 @@ import {
   lessonTypeLabel,
 } from "@/lib/courses";
 import { cn } from "@/lib/utils";
+import { videoDataShortLabel } from "@/lib/video-data";
 
 export function CourseOutline({
   course,
   lessonProgressMap,
   currentLessonId,
   courseSlug,
+  videoFileBytes,
 }: {
   course: CourseWithContent;
   lessonProgressMap: Map<string, LessonProgress>;
   currentLessonId?: string;
   courseSlug: string;
+  /** Uploaded video file sizes by lesson id (src/lib/video-data.ts); estimates otherwise. */
+  videoFileBytes?: Record<string, number>;
 }) {
   const lockedIds = getLockedLessonIds(course, lessonProgressMap);
 
@@ -71,7 +75,11 @@ export function CourseOutline({
               const notStarted = !complete && (lesson.type === "QUIZ" ? !progress : percent === 0);
               const TypeIcon =
                 lesson.type === "READING" ? FileText : lesson.type === "QUIZ" ? ListChecks : null;
-              const meta = `${lessonTypeLabel(lesson.type)} · ${lessonLengthLabel(lesson)}`;
+              // Videos also say roughly how much mobile data they use.
+              const data = videoDataShortLabel(lesson, videoFileBytes?.[lesson.id]);
+              const meta = [lessonTypeLabel(lesson.type), lessonLengthLabel(lesson), data]
+                .filter(Boolean)
+                .join(" · ");
 
               if (lockedIds.has(lesson.id)) {
                 return (

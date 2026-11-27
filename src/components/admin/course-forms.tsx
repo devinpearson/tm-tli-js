@@ -83,6 +83,8 @@ type CourseListItem = {
   _count: { courseProgress: number };
   targetRoles: string[];
   audience: AudienceCompletion;
+  /** "Publishes 1 Dec 09:00 (Africa/Johannesburg)" and the like; empty without a schedule. */
+  schedule?: string[];
 };
 
 export function CourseList({ courses }: { courses: CourseListItem[] }) {
@@ -98,6 +100,9 @@ export function CourseList({ courses }: { courses: CourseListItem[] }) {
                   {course.published ? "Published" : "Draft (hidden from learners)"} · /courses/
                   {course.slug} · {course._count.courseProgress} enrolled
                 </CardDescription>
+                {course.schedule?.length ? (
+                  <p className="mt-1 text-sm font-medium">{course.schedule.join(" · ")}</p>
+                ) : null}
                 <p className="mt-1 text-sm">{forWhomLabel(course.targetRoles)}</p>
                 <p className="text-sm text-muted-foreground">
                   {formatAudienceCompletion(course.targetRoles, course.audience)}

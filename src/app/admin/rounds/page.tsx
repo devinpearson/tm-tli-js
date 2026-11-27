@@ -4,20 +4,41 @@ import { redirect } from "next/navigation";
 import { RoundsAdmin } from "@/components/admin/rounds-admin";
 import { requireAdmin } from "@/lib/admin";
 import { auth } from "@/lib/auth";
+import { loadLatestSnapshotInfo } from "@/lib/round-snapshots";
 import { dateKey, getTimeZone, listRounds, roundStatus } from "@/lib/training-rounds";
+
+function formatSavedAt(instant: Date, timeZone: string) {
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(instant);
+}
 
 export default async function AdminRoundsPage() {
   if (!(await requireAdmin(await auth()))) redirect("/dashboard");
 
   const timeZone = getTimeZone();
   const now = new Date();
-  const rounds = (await listRounds()).map((round) => ({
-    id: round.id,
-    name: round.name,
-    startsOn: dateKey(round.startsOn),
-    endsOn: dateKey(round.endsOn),
-    status: roundStatus(round, now, timeZone),
-  }));
+  const stored = await listRounds();
+  const snapshots = await loadLatestSnapshotInfo(stored.map((round) => round.id));
+  const rounds = stored.map((round) => {
+    const snapshot = snapshots.get(round.id);
+    return {
+      id: round.id,
+      name: round.name,
+      startsOn: dateKey(round.startsOn),
+      endsOn: dateKey(round.endsOn),
+      status: roundStatus(round, now, timeZone),
+      latestResult: snapshot
+        ? `Result saved ${formatSavedAt(snapshot.createdAt, timeZone)} by ${snapshot.takenByName}`
+        : null,
+    };
+  });
 
   return (
     <div className="space-y-6">
@@ -50,6 +71,13 @@ export default async function AdminRoundsPage() {
               While a round is running, learners who finished an officer-training course in an
               earlier round can start it again so it counts for this round. Their earlier completion
               stays on record.
+            </li>
+            <li>
+              When a round ends, use{" "}
+              <span className="font-medium text-foreground">Save round result</span> to freeze its
+              result as it stands, so later profile or course changes don't alter it. The one-page
+              summary (for printing or a PDF) and its CSV use the latest saved result; you can save
+              again to replace it.
             </li>
             <li>
               Rounds can't overlap. Deleting a round removes only its dates; no completions are

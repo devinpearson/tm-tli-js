@@ -11,7 +11,8 @@ the database.
 
 - **Ansible** (`~/projects/ansible/hetzner`, `playbooks/configure-tli.yml`): the stack folder,
   `secrets.env` and `app.env`, nginx with TLS (including large upload bodies), the daily
-  reminder timer (`tli-reminders.timer`), and, with `vault_github_token`, the stack itself.
+  reminder timer (`tli-reminders.timer`), the hourly scheduled-publishing timer
+  (`tli-publish.timer`), and, with `vault_github_token`, the stack itself.
   `secrets.env` (mode 600, never leaves the server) holds:
   - `POSTGRES_PASSWORD`: URL-safe (hex); the app builds `DATABASE_URL` from it.
   - `AUTH_SECRET`: generated once and kept.
@@ -68,6 +69,24 @@ The answer is JSON counts, e.g. `{"learners":12,"sent":12,"failed":0,"skipped":0
 `401` means the secret doesn't match, `503` that `CRON_SECRET` isn't set in the container. The
 counts are also in `docker compose logs app`. A reminder whose sending fails is retried on the
 next run.
+
+### Scheduled publishing
+
+Courses can be given a "Publish on" and an "Unpublish on" time in the course editor (entered in
+`TLI_TIME_ZONE`). They are applied by `POST /api/cron/publish`, with the same secret, which must
+be called **every hour** (a course is published or unpublished within the hour after its time).
+Each run publishes or unpublishes what is due, clears the dates it applied and records each change
+in the audit log ("TLI (scheduled job)"); a course without lessons isn't published and is tried
+again on the next run. Ansible installs `tli-publish.timer` for this (five past every hour, log in
+`/var/log/tli-publish.log`). Without Ansible, the equivalent cron entry for the deploy user is:
+
+```cron
+5 * * * * cd ~/stacks/tli && . ./.env && CRON_SECRET=$(grep '^CRON_SECRET=' secrets.env | cut -d= -f2-) && curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" "http://127.0.0.1:${APP_PORT:-8095}/api/cron/publish" >> ~/stacks/tli/publish.log 2>&1
+```
+
+The answer is JSON, e.g. `{"published":1,"unpublished":0,"cleared":0,"blocked":[]}` (`blocked`
+lists the ids of courses due to publish that have no lessons); `401` and `503` mean the same as
+for reminders.
 
 Unsubscribing: each reminder links to `/unsubscribe?token=…` (an HMAC of the user id under a key
 derived from `AUTH_SECRET`; rotating `AUTH_SECRET` breaks the links in emails already sent).

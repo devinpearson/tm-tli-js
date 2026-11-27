@@ -5,6 +5,7 @@ import { AUDIT_ACTIONS, findActor, recordAudit } from "@/lib/audit";
 import { auth } from "@/lib/auth";
 import { getClub, resolveClubSelection } from "@/lib/clubs";
 import { logger } from "@/lib/logger";
+import { validateAdditionalOfficerRoles } from "@/lib/officer-roles";
 import { prisma } from "@/lib/prisma";
 import { adminProfileSchema, type ProfileFields, profileChangeSummary } from "@/lib/user-admin";
 
@@ -20,10 +21,11 @@ const profileSelect = {
   division: true,
   area: true,
   officerRole: true,
+  additionalOfficerRoles: true,
 } as const;
 
 /**
- * PATCH /api/admin/users/:id: an admin corrects someone's club and officer role (after club
+ * PATCH /api/admin/users/:id: an admin corrects someone's club and officer roles (after club
  * elections, say). The club is checked like a profile's (resolveClubSelection). Audited with what
  * changed. Past CourseCompletion and TrainingCredit snapshots keep the club and role they were
  * earned under.
@@ -51,7 +53,18 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   );
   if (!club.ok) return NextResponse.json({ error: club.error }, { status: 400 });
 
-  const after: ProfileFields = { ...club.fields, officerRole: parsed.data.officerRole || null };
+  const officerRole = parsed.data.officerRole || null;
+  const additional = validateAdditionalOfficerRoles(
+    officerRole,
+    parsed.data.additionalOfficerRoles ?? (officerRole ? current.additionalOfficerRoles : []),
+  );
+  if (!additional.ok) return NextResponse.json({ error: additional.error }, { status: 400 });
+
+  const after: ProfileFields = {
+    ...club.fields,
+    officerRole,
+    additionalOfficerRoles: additional.value,
+  };
 
   const result = await prisma.$transaction(async (tx) => {
     const actor = await findActor(tx, admin.id);

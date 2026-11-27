@@ -5,6 +5,7 @@ import {
   CLUB_OFFICER_ROLES,
   canRetake,
   clubOfficerRole,
+  clubOfficerRoles,
   csvCell,
   currentRound,
   daysLeftInRound,
@@ -397,5 +398,30 @@ describe("round end wording", () => {
     expect(roundEndsLabel(round, new Date("2027-02-28T10:00:00Z"))).toBe(
       "ends 28 February 2027 · last day today",
     );
+  });
+});
+
+describe("several officer roles", () => {
+  test("clubOfficerRoles: club roles among main and additional, each once", () => {
+    expect(
+      clubOfficerRoles({
+        officerRole: "Area Director",
+        additionalOfficerRoles: ["club treasurer", "Club Treasurer", "Club President"],
+      }),
+    ).toEqual(["Club Treasurer", "Club President"]);
+    expect(clubOfficerRoles({ officerRole: "Other" })).toEqual([]);
+  });
+
+  test("buildClubReport counts a person for every role of their latest completion", () => {
+    const [row] = buildClubReport([
+      completion({ officerRole: "Club Secretary", completedAt: new Date("2026-07-01Z") }),
+      completion({
+        officerRole: "Club Secretary",
+        additionalOfficerRoles: ["Club Treasurer", "Sergeant at Arms"],
+        completedAt: new Date("2026-07-05Z"),
+      }),
+    ]);
+    expect(row.rolesCovered).toBe(3);
+    expect(row.roles.find((item) => item.role === "Club Treasurer")?.people[0].name).toBe("Ann");
   });
 });

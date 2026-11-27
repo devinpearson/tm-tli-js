@@ -4,6 +4,7 @@ import { signOut } from "next-auth/react";
 import { useEffect, useState } from "react";
 
 import { ClubPicker, type PickedClub } from "@/components/clubs/club-picker";
+import { AdditionalRolesField } from "@/components/profile/additional-roles-field";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -29,6 +30,7 @@ type Profile = {
   division: string;
   area: string;
   officerRole: string;
+  additionalOfficerRoles: string[];
   termLabel: string;
   emailReminders: boolean;
   role: string;
@@ -86,6 +88,9 @@ export function ProfileForm() {
       body: JSON.stringify({
         name: profile.name,
         officerRole: profile.officerRole,
+        additionalOfficerRoles: profile.officerRole
+          ? profile.additionalOfficerRoles.filter((role) => role !== profile.officerRole)
+          : [],
         termLabel: profile.termLabel,
         emailReminders: profile.emailReminders,
         // The server looks the club up and fills in its name, district, division and area.
@@ -173,6 +178,11 @@ export function ProfileForm() {
                 </SelectContent>
               </Select>
             </div>
+            <AdditionalRolesField
+              mainRole={profile.officerRole}
+              value={profile.additionalOfficerRoles}
+              onChange={(roles) => setProfile({ ...profile, additionalOfficerRoles: roles })}
+            />
             <div className="space-y-2">
               <Label htmlFor="termLabel">Term</Label>
               <Input

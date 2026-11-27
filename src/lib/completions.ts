@@ -64,6 +64,8 @@ export async function recordCompletion(
       division: user.division,
       area: user.area,
       officerRole: user.officerRole,
+      // The completion counts for each role held at the time (src/lib/officer-roles.ts).
+      additionalOfficerRoles: user.additionalOfficerRoles,
     },
   });
 }

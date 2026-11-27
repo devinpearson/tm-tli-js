@@ -10,8 +10,13 @@
  *   the course was finished), the same rule as buildClubReport, plus the round's TrainingCredits
  *   (training done in person, src/lib/training-credits.ts), which count the same way and show as
  *   "Trained (in person)".
- * - The other statuses come from people's profiles now (User.clubNumber and officerRole):
- *   "in progress" when they have an officer-training course started, "registered" when not.
+ * - The other statuses come from people's profiles now (User.clubNumber, officerRole and
+ *   additionalOfficerRoles): "in progress" when they have an officer-training course started,
+ *   "registered" when not.
+ * - Roles are counted per office, as Toastmasters does: someone holding two club offices counts
+ *   for each of them (trained from the completion's snapshot of their roles, otherwise from the
+ *   profile), so one person can fill two of the seven. In-person credits name a single role
+ *   (TrainingCredit.officerRole) and count for that role only.
  * - Clubs: every club with a completion or a registered officer, plus every club in the district
  *   from the Toastmasters reports API when it can be reached, so clubs with nobody on TLI show.
  *
@@ -21,13 +26,14 @@
 import { canonicalClubNumber, type ListedClub, listClubs } from "@/lib/clubs";
 import { csvCell } from "@/lib/csv";
 import { logger } from "@/lib/logger";
+import { formatOfficerRoles } from "@/lib/officer-roles";
 import { loadRoundCredits } from "@/lib/training-credits";
 import {
   buildClubReport,
   CLUB_OFFICER_ROLES,
   type ClubFilters,
   type ClubOfficerRole,
-  clubOfficerRole,
+  clubOfficerRoles,
   defaultReportRound,
   filterClubs,
   getTimeZone,
@@ -60,6 +66,8 @@ export type ClubOfficer = {
   division: string | null;
   area: string | null;
   officerRole: string | null;
+  /** Further roles they hold as well (User.additionalOfficerRoles); each counts. */
+  additionalOfficerRoles?: string[];
   /** Has an officer-training course in progress (started, not finished). */
   startedOfficerTraining: boolean;
 };
@@ -201,7 +209,7 @@ export function buildClubStatus(input: {
   const officersByClub = new Map<string, ClubOfficer[]>();
   for (const officer of input.officers) {
     const key = clubKey(officer.clubNumber);
-    if (!key || !clubOfficerRole(officer.officerRole)) continue;
+    if (!key || clubOfficerRoles(officer).length === 0) continue;
     const list = officersByClub.get(key) ?? [];
     list.push(officer);
     officersByClub.set(key, list);
@@ -226,7 +234,7 @@ export function buildClubStatus(input: {
 
     const roles: RoleStatus[] = CLUB_OFFICER_ROLES.map((role) => {
       const trained = reportRow?.roles.find((item) => item.role === role)?.people ?? [];
-      const holders = officers.filter((person) => clubOfficerRole(person.officerRole) === role);
+      const holders = officers.filter((person) => clubOfficerRoles(person).includes(role));
       const outstanding: OutstandingOfficer[] = holders
         .filter((person) => !trainedUsers.has(person.userId))
         .map((person) => ({
@@ -294,9 +302,32 @@ export function onlyClubs<T extends Pick<ClubStatusRow, "clubNumber">>(
   return rows.filter((row) => row.clubNumber && wanted.has(row.clubNumber));
 }
 
-/** Everyone outstanding at a club, role order. */
+/**
+ * Everyone outstanding at a club, role order. Someone holding two roles is listed under each;
+ * use outstandingPeople to list each person once.
+ */
 export function outstandingOfficers(row: Pick<ClubStatusRow, "roles">): OutstandingOfficer[] {
   return row.roles.flatMap((role) => role.outstanding);
+}
+
+/** An outstanding person once, with every role they're outstanding for (role order). */
+export type OutstandingPerson = OutstandingOfficer & { roles: ClubOfficerRole[] };
+
+/**
+ * Everyone outstanding at a club, each person once (for reminder emails and counts). `role` is
+ * their first role; `status` is "in_progress" if they've started.
+ */
+export function outstandingPeople(row: Pick<ClubStatusRow, "roles">): OutstandingPerson[] {
+  const people = new Map<string, OutstandingPerson>();
+  for (const officer of outstandingOfficers(row)) {
+    const person = people.get(officer.userId);
+    if (!person) people.set(officer.userId, { ...officer, roles: [officer.role] });
+    else {
+      if (!person.roles.includes(officer.role)) person.roles.push(officer.role);
+      if (officer.status === "in_progress") person.status = "in_progress";
+    }
+  }
+  return [...people.values()];
 }
 
 export function summarizeClubStatus(rows: ClubStatusRow[]) {
@@ -307,14 +338,16 @@ export function summarizeClubStatus(rows: ClubStatusRow[]) {
     /** Fewer than OFFICERS_TRAINED_GOAL roles trained. */
     clubsAtRisk: clubs.filter((row) => !row.meetsGoal).length,
     clubsWithNoneTrained: clubs.filter((row) => row.trainedCount === 0).length,
-    officersOutstanding: clubs.reduce((sum, row) => sum + outstandingOfficers(row).length, 0),
+    /** People, not roles: someone outstanding for two roles counts once. */
+    officersOutstanding: clubs.reduce((sum, row) => sum + outstandingPeople(row).length, 0),
   };
 }
 
 // --- CSV -------------------------------------------------------------------------------------
 
 function personLabel(person: TrainedPerson, withRole = false, memberNumbers = true): string {
-  const role = withRole && person.officerRole?.trim() ? ` (${person.officerRole.trim()})` : "";
+  const roles = withRole ? formatOfficerRoles(person) : "";
+  const role = roles ? ` (${roles})` : "";
   const method = trainingMethod(person);
   const inPerson =
     method === "in_person" ? " [in person]" : method === "both" ? " [online and in person]" : "";
@@ -435,7 +468,7 @@ export async function loadClubOfficers(clubNumbers?: string[]): Promise<ClubOffi
   const users = await prisma.user.findMany({
     where: {
       clubNumber: clubNumbers ? { in: clubNumbers.map(clubKey).filter(Boolean) } : { not: null },
-      officerRole: { not: null },
+      OR: [{ officerRole: { not: null } }, { additionalOfficerRoles: { isEmpty: false } }],
     },
     select: {
       id: true,
@@ -446,6 +479,7 @@ export async function loadClubOfficers(clubNumbers?: string[]): Promise<ClubOffi
       division: true,
       area: true,
       officerRole: true,
+      additionalOfficerRoles: true,
       courseProgress: {
         where: {
           status: "IN_PROGRESS",
@@ -458,7 +492,7 @@ export async function loadClubOfficers(clubNumbers?: string[]): Promise<ClubOffi
     },
   });
   return users
-    .filter((user) => clubOfficerRole(user.officerRole))
+    .filter((user) => clubOfficerRoles(user).length > 0)
     .map(({ id, courseProgress, ...user }) => ({
       ...user,
       userId: id,

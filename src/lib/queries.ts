@@ -1,5 +1,11 @@
-import { type CourseProgress, type LessonProgress, Prisma } from "@prisma/client";
+import {
+  type CourseProgress,
+  type LessonMediaType,
+  type LessonProgress,
+  Prisma,
+} from "@prisma/client";
 import { type CourseWithContent, getLearnerCourseState } from "@/lib/courses";
+import { formatOfficerRoles, officerRolesOf } from "@/lib/officer-roles";
 import { prisma } from "@/lib/prisma";
 import { type AudienceCompletion, audienceCompletion, groupByRole } from "@/lib/recommendations";
 import {
@@ -13,6 +19,7 @@ import {
   type ReportRow,
   toReportRow,
 } from "@/lib/reports";
+import { storedNameFromUrl } from "@/lib/uploads";
 
 export async function getPublishedCourses() {
   return prisma.course.findMany({
@@ -84,10 +91,14 @@ export type DashboardData = Awaited<ReturnType<typeof getDashboardData>>;
  */
 export async function getLearnerCourses(userId: string) {
   const [user, data] = await Promise.all([
-    prisma.user.findUnique({ where: { id: userId }, select: { officerRole: true } }),
+    prisma.user.findUnique({
+      where: { id: userId },
+      select: { officerRole: true, additionalOfficerRoles: true },
+    }),
     getDashboardData(userId),
   ]);
-  const officerRole = user?.officerRole?.trim() || null;
+  // "Club Secretary + Club Treasurer" for the headings; every role counts for recommendations.
+  const officerRole = formatOfficerRoles(user) || null;
   const progressByCourse = mapProgress(data.courseProgressList);
   const lessonProgressMap = mapLessonProgress(data.lessonProgressList);
   const items = data.courses.map((course) => {
@@ -99,7 +110,7 @@ export async function getLearnerCourses(userId: string) {
     lessonProgressMap,
     ...groupByRole(
       items,
-      officerRole,
+      officerRolesOf(user),
       (item) => item.course.targetRoles,
       (item) => item.course.officerTraining,
     ),
@@ -221,7 +232,12 @@ function reportWhere(filters: ReportFilters, after?: ReportCursor): Prisma.Sql {
       Prisma.sql`ltrim(u."clubNumber", '0') = ltrim(${filters.clubNumber}::text, '0')`,
     );
   }
-  if (filters.officerRole) conditions.push(Prisma.sql`u."officerRole" = ${filters.officerRole}`);
+  if (filters.officerRole) {
+    // Main or additional role.
+    conditions.push(
+      Prisma.sql`(u."officerRole" = ${filters.officerRole} OR ${filters.officerRole} = ANY(u."additionalOfficerRoles"))`,
+    );
+  }
   if (filters.status) {
     conditions.push(Prisma.sql`cp.status = ${filters.status}::"CourseProgressStatus"`);
   }
@@ -283,6 +299,7 @@ export async function getReportRows(
       u."clubName",
       u.district,
       u."officerRole",
+      u."additionalOfficerRoles",
       c.id AS "courseId",
       c.title AS "courseTitle",
       cp.status,
@@ -365,4 +382,33 @@ export async function ensureCourseProgress(userId: string, course: CourseWithCon
     },
     include: { attestation: true },
   });
+}
+
+/**
+ * The stored file size of each uploaded (LOCAL) video lesson, by lesson id, for the data-use
+ * label (src/lib/video-data.ts). Lessons whose video
+ * isn't one of our uploads are left out (they use the streaming estimate).
+ */
+export async function loadVideoFileBytes(
+  lessons: { id: string; type?: string; mediaType: LessonMediaType; videoUrl: string | null }[],
+): Promise<Record<string, number>> {
+  const names = new Map<string, string>();
+  for (const lesson of lessons) {
+    if (lesson.type && lesson.type !== "VIDEO") continue;
+    if (lesson.mediaType !== "LOCAL") continue;
+    const name = storedNameFromUrl(lesson.videoUrl);
+    if (name) names.set(lesson.id, name);
+  }
+  if (names.size === 0) return {};
+  const uploads = await prisma.upload.findMany({
+    where: { storedName: { in: [...new Set(names.values())] } },
+    select: { storedName: true, sizeBytes: true },
+  });
+  const sizeByName = new Map(uploads.map((upload) => [upload.storedName, upload.sizeBytes]));
+  const bytes: Record<string, number> = {};
+  for (const [lessonId, name] of names) {
+    const size = sizeByName.get(name);
+    if (size) bytes[lessonId] = size;
+  }
+  return bytes;
 }

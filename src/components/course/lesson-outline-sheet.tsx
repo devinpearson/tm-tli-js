@@ -15,6 +15,8 @@ type OutlineProps = {
   lessonProgressMap: Map<string, LessonProgress>;
   currentLessonId: string;
   courseSlug: string;
+  /** Uploaded video file sizes by lesson id, for the data-use estimate. */
+  videoFileBytes?: Record<string, number>;
 };
 
 /** The lesson list in the sidebar, on wider screens. */
@@ -36,6 +38,7 @@ export function LessonOutlineSheet({
   currentLessonId,
   courseSlug,
   coursePercent,
+  videoFileBytes,
 }: OutlineProps & { coursePercent: number }) {
   const [open, setOpen] = useState(false);
 
@@ -66,6 +69,7 @@ export function LessonOutlineSheet({
             lessonProgressMap={lessonProgressMap}
             currentLessonId={currentLessonId}
             courseSlug={courseSlug}
+            videoFileBytes={videoFileBytes}
           />
         </div>
       </SheetContent>

@@ -19,6 +19,7 @@
 import { z } from "zod";
 import { type ClubStatusRow, loadClubStatus, sortByRisk } from "@/lib/club-status";
 import { canonicalClubNumber } from "@/lib/clubs";
+import { holdsRole } from "@/lib/officer-roles";
 import {
   type ClubPlace,
   defaultReportRound,
@@ -134,13 +135,13 @@ export function suggestedScope(profile: {
   division: string | null;
   area: string | null;
   officerRole: string | null;
+  additionalOfficerRoles?: string[] | null;
 }): { level: LeaderLevel; district: string; division: string; area: string } {
   const district = normalizePlace("district", profile.district) ?? "";
   const division = normalizePlace("division", profile.division) ?? "";
   const area = normalizePlace("area", profile.area) ?? "";
-  const role = profile.officerRole?.trim().toLowerCase() ?? "";
   let level: LeaderLevel = "AREA";
-  if (role === "division director" && division) level = "DIVISION";
+  if (holdsRole(profile, "Division Director") && division) level = "DIVISION";
   else if (division && area) level = "AREA";
   else if (division) level = "DIVISION";
   else if (district) level = "DISTRICT";

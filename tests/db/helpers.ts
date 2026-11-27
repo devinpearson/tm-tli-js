@@ -214,6 +214,7 @@ export async function createCompletion(
       clubNumber: user.clubNumber,
       district: user.district,
       officerRole: user.officerRole,
+      additionalOfficerRoles: user.additionalOfficerRoles,
     },
   });
   return { progress, completion };

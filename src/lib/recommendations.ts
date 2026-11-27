@@ -40,28 +40,38 @@ export function forWhomLabel(targetRoles: readonly string[]): string {
 /** The seven club officer roles (the first seven of OFFICER_ROLES, as in training-rounds.ts). */
 const CLUB_ROLES = new Set<string>(OFFICER_ROLES.slice(0, 7));
 
+/** A learner's role, or every role they hold (main and additional), as a list. */
+export type LearnerRoles = string | null | readonly string[];
+
+function rolesList(roles: LearnerRoles): string[] {
+  const list = typeof roles === "string" || roles === null ? [roles] : roles;
+  return list.filter((role): role is string => Boolean(role));
+}
+
 /**
- * True when the course is for the learner: it names their role, or it's officer training meant
- * for every club officer (no target roles) and they hold a club officer role. Other courses for
- * everyone stay under "Other courses".
+ * True when the course is for the learner: it names one of their roles, or it's officer training
+ * meant for every club officer (no target roles) and they hold a club officer role. Other courses
+ * for everyone stay under "Other courses". `officerRole` may be a single role or all of them.
  */
 export function isRecommendedFor(
   targetRoles: readonly string[],
-  officerRole: string | null,
+  officerRole: LearnerRoles,
   officerTraining = false,
 ) {
-  if (!officerRole) return false;
-  if (targetRoles.includes(officerRole)) return true;
-  return targetRoles.length === 0 && officerTraining && CLUB_ROLES.has(officerRole);
+  const roles = rolesList(officerRole);
+  if (roles.length === 0) return false;
+  if (roles.some((role) => targetRoles.includes(role))) return true;
+  return targetRoles.length === 0 && officerTraining && roles.some((role) => CLUB_ROLES.has(role));
 }
 
 /**
  * Splits a course list into the courses aimed at the learner's role and the rest, keeping the
- * order within each group. With no role set, everything is in `others`.
+ * order within each group. With no role set, everything is in `others`. Pass every role the
+ * learner holds so a course for any of them is recommended.
  */
 export function groupByRole<T>(
   items: readonly T[],
-  officerRole: string | null,
+  officerRole: LearnerRoles,
   targetRolesOf: (item: T) => readonly string[],
   officerTrainingOf: (item: T) => boolean = () => false,
 ): { recommended: T[]; others: T[] } {

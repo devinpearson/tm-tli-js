@@ -75,6 +75,9 @@ function course(lessons: Lesson[]): CourseWithContent {
     enforceSequence: false,
     officerTraining: false,
     targetRoles: [],
+    publishAt: null,
+    unpublishAt: null,
+    copiedFromId: null,
     createdAt: now,
     updatedAt: now,
     modules: [
@@ -378,5 +381,16 @@ describe("toReportRow", () => {
       courseTitle: "Club Officer Essentials",
       courseId: "c1",
     });
+  });
+});
+
+describe("toReportRow with several roles", () => {
+  test("prints every role", () => {
+    const row = toReportRow({
+      ...dbRow,
+      officerRole: "Club Secretary",
+      additionalOfficerRoles: ["Club Treasurer"],
+    });
+    expect(row.officerRole).toBe("Club Secretary + Club Treasurer");
   });
 });

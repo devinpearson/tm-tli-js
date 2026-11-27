@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 
 import { raisedRequirements, requirementImpactMessage } from "@/lib/course-impact";
+import { instantToZonedLocal, scheduleProblem, zonedLocalToInstant } from "@/lib/course-schedule";
 import { formatAudienceCompletion } from "@/lib/recommendations";
 
 import { sendJson } from "./api";
@@ -27,6 +28,12 @@ function initialRoles(settings: Settings): string[] {
 type TextKey = "title" | "slug" | "objectives";
 type NumberKey = "estimatedMinutes" | "minWatchPercent" | "minTotalPlayedSeconds";
 type FlagKey = "published" | "requireAttestation" | "enforceSequence" | "officerTraining";
+type ScheduleKey = "publishAt" | "unpublishAt";
+
+/** A stored instant as the datetime-local field shows it, in the district's time zone. */
+function toLocal(value: string | null, timeZone: string): string {
+  return value ? instantToZonedLocal(new Date(value), timeZone) : "";
+}
 
 function toDrafts(settings: Settings) {
   return {
@@ -54,9 +61,12 @@ function toNumber(value: string): number | null {
 export function CourseSettingsSection({
   initial,
   lessonProblems,
+  timeZone,
   onSaved,
 }: {
   initial: CourseSettings;
+  /** The district's time zone (TLI_TIME_ZONE): schedule dates are entered and shown in it. */
+  timeZone: string;
   /** Lessons learners couldn't complete yet (no video or duration, no text, no valid questions). */
   lessonProblems: number;
   onSaved: (settings: CourseSettings) => void;
@@ -71,6 +81,11 @@ export function CourseSettingsSection({
   const { impact, refresh: refreshImpact } = useCourseImpact(initial.id);
   const impactMessage = impact ? requirementImpactMessage(impact) : null;
   const [drafts, setDrafts] = useState(() => toDrafts(initial));
+  const [schedule, setSchedule] = useState(() => ({
+    publishAt: toLocal(initial.publishAt, timeZone),
+    unpublishAt: toLocal(initial.unpublishAt, timeZone),
+  }));
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
   const [flags, setFlags] = useState(() => ({
     published: initial.published,
     requireAttestation: initial.requireAttestation,
@@ -106,6 +121,22 @@ export function CourseSettingsSection({
     void save(key, {
       [key]: value === null && key !== "minTotalPlayedSeconds" ? Number.NaN : value,
     });
+  }
+
+  async function saveSchedule(key: ScheduleKey) {
+    const value = schedule[key];
+    if (value === toLocal(savedRef.current[key], timeZone)) return clear(key);
+    const instant = value ? zonedLocalToInstant(value, timeZone) : null;
+    if (value && !instant) return setScheduleError("Enter a date and a time.");
+    const next = {
+      publishAt: savedRef.current.publishAt ? new Date(savedRef.current.publishAt) : null,
+      unpublishAt: savedRef.current.unpublishAt ? new Date(savedRef.current.unpublishAt) : null,
+      [key]: instant,
+    };
+    const problem = scheduleProblem(next);
+    setScheduleError(problem);
+    if (problem) return;
+    await save(key, { [key]: instant ? instant.toISOString() : null });
   }
 
   async function applyFlag(key: FlagKey, value: boolean) {
@@ -287,6 +318,43 @@ export function CourseSettingsSection({
             </>
           }
         />
+        <fieldset className="space-y-2 pl-7" aria-describedby="schedule-hint">
+          <legend className="text-sm font-medium">Schedule (optional)</legend>
+          <div className="grid gap-3 md:grid-cols-2">
+            {(
+              [
+                ["publishAt", "Publish on"],
+                ["unpublishAt", "Unpublish on"],
+              ] as const
+            ).map(([key, label]) => (
+              <div key={key} className="space-y-1">
+                <Label htmlFor={key}>{label}</Label>
+                <Input
+                  id={key}
+                  type="datetime-local"
+                  value={schedule[key]}
+                  onChange={(event) =>
+                    setSchedule((current) => ({ ...current, [key]: event.target.value }))
+                  }
+                  onBlur={() => void saveSchedule(key)}
+                  onKeyDown={leaveOnEnter}
+                  aria-invalid={scheduleError ? true : undefined}
+                />
+              </div>
+            ))}
+          </div>
+          {scheduleError ? (
+            <p role="alert" className="text-sm text-destructive">
+              {scheduleError}
+            </p>
+          ) : null}
+          <p id="schedule-hint" className="text-xs leading-relaxed text-muted-foreground">
+            Times are in {timeZone}. The course is published, or unpublished, within the hour after
+            the time you set, and the date is then cleared; each change is recorded in the audit
+            log. A course without lessons isn't published until it has one. Clear a field to cancel
+            that change. You can still tick or untick Published by hand at any time.
+          </p>
+        </fieldset>
         <CheckboxField
           checked={flags.requireAttestation}
           onCheckedChange={(value) => saveFlag("requireAttestation", value)}

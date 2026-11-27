@@ -3,13 +3,17 @@ import { redirect } from "next/navigation";
 import { CourseList, CreateCourseForm } from "@/components/admin/course-forms";
 import { requireAdmin } from "@/lib/admin";
 import { auth } from "@/lib/auth";
+import { scheduleLabels } from "@/lib/course-schedule";
 import { getAllCoursesAdmin, getCourseAudienceCounts } from "@/lib/queries";
+import { getTimeZone } from "@/lib/training-rounds";
 
 export default async function AdminCoursesPage() {
   if (!(await requireAdmin(await auth()))) redirect("/dashboard");
 
   const courses = await getAllCoursesAdmin();
   const audience = await getCourseAudienceCounts(courses);
+  const timeZone = getTimeZone();
+  const now = new Date();
 
   return (
     <div className="space-y-6">
@@ -54,6 +58,7 @@ export default async function AdminCoursesPage() {
         courses={courses.map((course) => ({
           ...course,
           audience: audience.get(course.id) ?? { audience: 0, completed: 0 },
+          schedule: scheduleLabels(course, timeZone, now).map((label) => `${label} (${timeZone})`),
         }))}
       />
     </div>

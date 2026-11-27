@@ -17,7 +17,7 @@ import {
   type ClubStatusRow,
   loadClubStatus,
   type OutstandingOfficer,
-  outstandingOfficers,
+  outstandingPeople,
 } from "@/lib/club-status";
 import { canonicalClubNumber } from "@/lib/clubs";
 import { EMAIL_BRAND, renderEmail } from "@/lib/email-templates";
@@ -138,7 +138,7 @@ export function clubReminderActions(input: {
   const { club, round, last, now, timeZone } = input;
   const isOpen = roundStatus(round, now, timeZone) === "current";
   const nextAt = nextReminderAt(last, now);
-  const outstanding = outstandingOfficers(club).length;
+  const outstanding = outstandingPeople(club).length;
   let disabledReason: string | null = null;
   if (!isOpen) disabledReason = "Reminders can be sent while the round is open.";
   else if (nextAt) {
@@ -163,7 +163,8 @@ export function clubReminderActions(input: {
 
 /** The reminder email to one outstanding officer. */
 export function buildClubReminderEmail(input: {
-  officer: Pick<OutstandingOfficer, "name" | "role" | "status">;
+  /** `roles`, when given, are every role they're outstanding for (one email per person). */
+  officer: Pick<OutstandingOfficer, "name" | "role" | "status"> & { roles?: readonly string[] };
   club: Pick<ClubStatusRow, "clubName" | "clubNumber" | "trainedCount" | "needed">;
   roundName: string;
   roundEndsOn: Date;
@@ -182,10 +183,12 @@ export function buildClubReminderEmail(input: {
     input.club.needed > 0
       ? `${club} has ${input.club.trainedCount} of ${CLUB_OFFICER_ROLES.length} officers trained for ${input.roundName} and needs ${input.club.needed} more for Distinguished Club Program goal 9 (${OFFICERS_TRAINED_GOAL} officers trained).`
       : `${club} has ${input.club.trainedCount} of ${CLUB_OFFICER_ROLES.length} officers trained for ${input.roundName}. Your training still counts for you and the club.`;
+  const roles = input.officer.roles?.length ? input.officer.roles : [input.officer.role];
+  const asRoles = roles.join(" and ");
   const yours =
     input.officer.status === "in_progress"
-      ? `You've started officer training as ${input.officer.role}. Carry on from where you stopped; it needs finishing by ${ends}.`
-      : `You're listed as ${input.officer.role} and haven't started officer training this round yet. It needs finishing by ${ends}.`;
+      ? `You've started officer training as ${asRoles}. Carry on from where you stopped; it needs finishing by ${ends}.`
+      : `You're listed as ${asRoles} and haven't started officer training this round yet. It needs finishing by ${ends}.`;
 
   const rendered = renderEmail({
     heading: "Officer training reminder",
@@ -302,7 +305,8 @@ export async function sendClubReminder(options: {
 
   const { rows } = await loadClubStatus({ round, clubNumbers: [clubNumber], includeListed: false });
   const club = rows[0];
-  const outstanding = club ? outstandingOfficers(club) : [];
+  // Each person once, even when they're outstanding for two roles.
+  const outstanding = club ? outstandingPeople(club) : [];
   const people = outstanding.length
     ? await prisma.user.findMany({
         where: { id: { in: outstanding.map((person) => person.userId) } },

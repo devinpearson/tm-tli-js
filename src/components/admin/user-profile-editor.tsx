@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 
 import { ClubPicker, type PickedClub } from "@/components/clubs/club-picker";
+import { AdditionalRolesField } from "@/components/profile/additional-roles-field";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -19,6 +20,7 @@ export type EditableProfile = {
   division: string | null;
   area: string | null;
   officerRole: string | null;
+  additionalOfficerRoles?: string[];
 };
 
 function storedClub(profile: EditableProfile): PickedClub | null {
@@ -51,6 +53,9 @@ export function UserProfileEditor({
   const [clubUnpicked, setClubUnpicked] = useState(false);
   const knownRole = (OFFICER_ROLES as readonly string[]).includes(profile.officerRole ?? "");
   const [officerRole, setOfficerRole] = useState(knownRole ? (profile.officerRole ?? "") : "");
+  const [additionalOfficerRoles, setAdditionalOfficerRoles] = useState<string[]>(
+    profile.additionalOfficerRoles ?? [],
+  );
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -77,6 +82,9 @@ export function UserProfileEditor({
               ? ""
               : (profile.district ?? ""),
           officerRole,
+          additionalOfficerRoles: officerRole
+            ? additionalOfficerRoles.filter((role) => role !== officerRole)
+            : [],
         }),
       });
       const result = await response.json().catch(() => ({}));
@@ -134,6 +142,12 @@ export function UserProfileEditor({
               </p>
             ) : null}
           </div>
+          <AdditionalRolesField
+            mainRole={officerRole}
+            value={additionalOfficerRoles}
+            onChange={setAdditionalOfficerRoles}
+            who="they"
+          />
           <Button type="submit" className="min-h-11" disabled={saving}>
             {saving ? "Saving…" : "Save club and role"}
           </Button>

@@ -6,10 +6,11 @@ import { lessonChangeNotice } from "@/lib/course-impact";
 import { AddLessonForm } from "./add-lesson-form";
 import { AddModuleForm } from "./add-module-form";
 import { sendJson } from "./api";
+import { CopyModuleForm } from "./copy-module-form";
 import { Announcement, Hint, SaveStatus } from "./fields";
 import { ImpactNotice, useCourseImpact } from "./impact-notice";
 import { ModuleCard } from "./module-card";
-import type { EditorImpact, LessonRecord, ModuleRecord } from "./types";
+import type { CopySourceCourse, EditorImpact, LessonRecord, ModuleRecord } from "./types";
 import { useAutosave } from "./use-autosave";
 import { useDragReorder } from "./use-drag-reorder";
 
@@ -19,11 +20,13 @@ export function ModulesSection({
   modules,
   setModules,
   impact,
+  copySources,
 }: {
   courseId: string;
   modules: ModuleRecord[];
   setModules: (update: (modules: ModuleRecord[]) => ModuleRecord[]) => void;
   impact: EditorImpact;
+  copySources: CopySourceCourse[];
 }) {
   const { state, run } = useAutosave();
   const [announcement, setAnnouncement] = useState("");
@@ -101,6 +104,11 @@ export function ModulesSection({
       <AddModuleForm
         courseId={courseId}
         onAdded={(added) => setModules((current) => [...current, added])}
+      />
+      <CopyModuleForm
+        courseId={courseId}
+        sources={copySources}
+        onCopied={(copied) => setModules((current) => [...current, copied])}
       />
 
       {modules.map((item, index) => (

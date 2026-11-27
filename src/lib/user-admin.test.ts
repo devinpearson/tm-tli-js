@@ -200,3 +200,41 @@ describe("profileChangeSummary", () => {
     );
   });
 });
+
+describe("additional officer roles", () => {
+  test("the officer-role filter matches main or additional roles", () => {
+    expect(userListWhere({ ...EMPTY_USER_QUERY, officerRole: "Club Treasurer" }).AND).toEqual([
+      {
+        OR: [
+          { officerRole: "Club Treasurer" },
+          { additionalOfficerRoles: { has: "Club Treasurer" } },
+        ],
+      },
+    ]);
+  });
+
+  test("the audit summary names every role", () => {
+    const before = {
+      clubNumber: "9682",
+      clubName: "Durban Speakers",
+      district: "74",
+      division: "D",
+      area: "01",
+      officerRole: "Club Secretary",
+      additionalOfficerRoles: [],
+    };
+    const user = { name: "Ann", email: "ann@example.test" };
+    expect(
+      profileChangeSummary({
+        user,
+        before,
+        after: { ...before, additionalOfficerRoles: ["Club Treasurer"] },
+      }),
+    ).toBe(
+      "Changed Ann <ann@example.test>'s officer roles from Club Secretary to Club Secretary + Club Treasurer. Past completions and credits keep the club and role they were earned under.",
+    );
+    expect(
+      profileChangeSummary({ user, before, after: { ...before, additionalOfficerRoles: [] } }),
+    ).toBeNull();
+  });
+});

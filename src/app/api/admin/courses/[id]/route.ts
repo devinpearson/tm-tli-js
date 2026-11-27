@@ -11,6 +11,7 @@ import {
   editorAuditData,
   loadCourseImpact,
 } from "@/lib/course-editing";
+import { scheduleProblem } from "@/lib/course-schedule";
 import { prisma } from "@/lib/prisma";
 import { normalizeTargetRoles } from "@/lib/recommendations";
 import { slugify } from "@/lib/slugify";
@@ -55,7 +56,20 @@ const courseSchema = z.object({
       return normalized;
     })
     .optional(),
+  /** Scheduled publishing (src/lib/course-schedule.ts): an instant (ISO 8601), or null to clear. */
+  publishAt: z.iso
+    .datetime({ offset: true, error: "Enter the publish date and time." })
+    .nullable()
+    .optional(),
+  unpublishAt: z.iso
+    .datetime({ offset: true, error: "Enter the unpublish date and time." })
+    .nullable()
+    .optional(),
 });
+
+function toDate(value: string | null | undefined): Date | null | undefined {
+  return value === undefined ? undefined : value === null ? null : new Date(value);
+}
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const admin = await requireAdmin(await auth());
@@ -109,6 +123,24 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       }
     }
 
+    // The schedule is checked as it will be saved: the dates sent, else the stored ones.
+    const publishAt = toDate(data.publishAt);
+    const unpublishAt = toDate(data.unpublishAt);
+    if (publishAt !== undefined || unpublishAt !== undefined) {
+      const stored = await prisma.course.findUnique({
+        where: { id },
+        select: { publishAt: true, unpublishAt: true },
+      });
+      if (!stored) {
+        return NextResponse.json({ error: "This course no longer exists." }, { status: 404 });
+      }
+      const problem = scheduleProblem({
+        publishAt: publishAt === undefined ? stored.publishAt : publishAt,
+        unpublishAt: unpublishAt === undefined ? stored.unpublishAt : unpublishAt,
+      });
+      if (problem) return NextResponse.json({ error: problem }, { status: 400 });
+    }
+
     const course = await prisma.course.update({
       where: { id },
       data: {
@@ -127,6 +159,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         ...(data.enforceSequence !== undefined ? { enforceSequence: data.enforceSequence } : {}),
         ...(data.officerTraining !== undefined ? { officerTraining: data.officerTraining } : {}),
         ...(data.targetRoles !== undefined ? { targetRoles: data.targetRoles } : {}),
+        ...(publishAt !== undefined ? { publishAt } : {}),
+        ...(unpublishAt !== undefined ? { unpublishAt } : {}),
       },
     });
 

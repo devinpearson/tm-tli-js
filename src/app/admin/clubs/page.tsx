@@ -110,7 +110,9 @@ export default async function AdminClubsPage({
           </li>
           <li>
             A role is trained when at least one person in it completed officer training this round.
-            Each person counts once, under the role they had at their latest completion.
+            Each person counts under the roles they had at their latest completion. Someone holding
+            two offices (a Secretary who is also Treasurer) counts for both, as Toastmasters counts
+            training per office. An in-person credit counts for the one role recorded on it.
           </li>
           <li>
             District roles (Area Director and up), "Other" and missing roles are listed but don't
