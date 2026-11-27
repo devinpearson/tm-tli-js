@@ -9,7 +9,11 @@
  * The rules are pure (and unit-tested); loadMyClub at the bottom reads the database.
  */
 
-import { clubWhatsAppMessage } from "@/lib/club-reminders";
+import { clubWhatsAppMessage, shortName } from "@/lib/club-reminders";
+
+/** Re-exported: "Pat P." (defined beside the reminder labels, which use it too). */
+export { shortName };
+
 import { type ClubStatusRow, loadClubStatus, type OfficerStatus } from "@/lib/club-status";
 import { canonicalClubNumber } from "@/lib/clubs";
 import {
@@ -65,15 +69,6 @@ export const MY_CLUB_STATUS_LABELS: Record<OfficerStatus, string> = {
   registered: "Not started",
   not_registered: "Nobody registered",
 };
-
-/** "Pat P.": first name and last initial, for other people's names. A single name stays as is. */
-export function shortName(name: string | null | undefined): string {
-  const parts = (name ?? "").trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "";
-  if (parts.length === 1) return parts[0];
-  const initial = Array.from(parts[parts.length - 1])[0]?.toLocaleUpperCase() ?? "";
-  return `${parts[0]} ${initial}.`;
-}
 
 export type MyClubPerson = { name: string; you: boolean };
 

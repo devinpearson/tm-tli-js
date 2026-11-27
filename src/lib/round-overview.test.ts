@@ -7,7 +7,6 @@ import {
   nextUpcomingRound,
   ROUND_ENDING_SOON_DAYS,
   summarizeRoundOverview,
-  topAtRiskClubs,
 } from "./round-overview";
 import { CLUB_OFFICER_ROLES, type ReportCompletion } from "./training-rounds";
 
@@ -89,14 +88,15 @@ describe("nextUpcomingRound", () => {
   });
 });
 
-describe("topAtRiskClubs", () => {
-  test("lists clubs below the goal, furthest first, up to the limit", () => {
+describe("closestToGoal in the overview", () => {
+  test("lists clubs below the goal closest first, those with someone on TLI before the rest", () => {
     const all = rows(
       [...trained("1", 4), ...trained("2", 1), ...trained("3", 3), ...trained("", 2)],
       [listed("9", "Quiet Club")],
     );
-    expect(topAtRiskClubs(all).map((row) => row.clubNumber)).toEqual(["9", "2", "3"]);
-    expect(topAtRiskClubs(all, 2).map((row) => row.clubNumber)).toEqual(["9", "2"]);
+    const summary = summarizeRoundOverview(all, { state: "ok" }, 3);
+    expect(summary.closestToGoal.map((row) => row.clubNumber)).toEqual(["3", "2", "9"]);
+    expect(summarizeRoundOverview(all, { state: "ok" }, 2).closestToGoal).toHaveLength(2);
   });
 });
 
@@ -116,7 +116,7 @@ describe("clubsReportHref", () => {
 });
 
 describe("summarizeRoundOverview", () => {
-  test("counts clubs, roles trained by method and the top at-risk clubs", () => {
+  test("counts clubs, roles trained by method and the clubs closest to the goal", () => {
     const all = rows(
       [
         ...trained("1", 4),
@@ -135,7 +135,7 @@ describe("summarizeRoundOverview", () => {
       roleSlots: 21,
     });
     expect(summary.rolesTrained).toEqual({ online: 4, inPerson: 2, total: 6 });
-    expect(summary.topAtRisk.map((row) => row.clubNumber)).toEqual(["9", "2"]);
+    expect(summary.closestToGoal.map((row) => row.clubNumber)).toEqual(["2", "9"]);
   });
 
   test("says the count is of clubs on TLI when the reports API didn't answer", () => {
@@ -144,7 +144,7 @@ describe("summarizeRoundOverview", () => {
       clubs: 0,
       clubScope: "tli",
       roleSlots: 0,
-      topAtRisk: [],
+      closestToGoal: [],
     });
   });
 });

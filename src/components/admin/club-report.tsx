@@ -1,4 +1,6 @@
+import { ClubNotes } from "@/components/admin/club-notes";
 import { ClubReminderActions } from "@/components/admin/club-reminder-actions";
+import { CopyText } from "@/components/admin/copy-text";
 import { Badge } from "@/components/ui/badge";
 import { ExternalButtonLink } from "@/components/ui/button-link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -10,6 +12,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { CLUB_NOTE_MAX_LENGTH, CLUB_TIMELINE_SHOWN, type TimelineEntry } from "@/lib/club-notes";
+import type { clubReminderActions } from "@/lib/club-reminders";
+import { areaLabel, sectionClubs } from "@/lib/club-sections";
 import {
   type ClubStatusRow,
   type OfficerStatus,
@@ -205,16 +210,18 @@ export function OfficialListNotice({ official }: { official: OfficialListState }
 export type ClubReportItem = {
   club: ClubStatusRow;
   /** Null for the "No club given" bucket. */
-  actions: {
-    roundId: string;
-    canRemind: boolean;
-    disabledReason: string | null;
-    lastReminded: string | null;
-    whatsAppMessage: string;
-    /** Where "Remind outstanding officers" posts; the admin endpoint by default. */
-    endpoint?: string;
-  } | null;
+  actions:
+    | (Omit<ReturnType<typeof clubReminderActions>, "endpoint"> & {
+        /** Where "Remind outstanding officers" previews and posts; the admin endpoint by default. */
+        endpoint?: string;
+      })
+    | null;
+  /** The club's notes and reminders; null for the "No club given" bucket. */
+  notes?: { endpoint: string; roundId: string; entries: TimelineEntry[] } | null;
 };
+
+/** The registration link and message shared with clubs nobody has registered from. */
+export type ClubInvite = { url: string; message: string };
 
 const ROLE_SHORT: Partial<Record<ClubOfficerRole, string>> = {
   "Club President": "President",
@@ -242,7 +249,7 @@ function clubPlace(club: ClubStatusRow) {
   return [
     club.district && `District ${club.district}`,
     club.division && `Division ${club.division}`,
-    club.area && `Area ${club.area}`,
+    areaLabel(club),
     club.clubStatus && club.clubStatus !== "Active" ? club.clubStatus : null,
   ]
     .filter(Boolean)
@@ -320,34 +327,46 @@ function OtherCompletions({ club }: { club: ClubStatusRow }) {
 }
 
 function Actions({ item }: { item: ClubReportItem }) {
-  if (!item.actions || !item.club.clubNumber) return null;
+  if (!item.club.clubNumber) return null;
+  const label = item.club.clubName ?? `club ${item.club.clubNumber}`;
   return (
-    <ClubReminderActions
-      clubLabel={item.club.clubName ?? `club ${item.club.clubNumber}`}
-      clubNumber={item.club.clubNumber}
-      {...item.actions}
-    />
+    <div className="space-y-3">
+      {item.actions ? (
+        <ClubReminderActions
+          clubLabel={label}
+          clubNumber={item.club.clubNumber}
+          {...item.actions}
+        />
+      ) : null}
+      {item.notes ? (
+        <ClubNotes
+          clubLabel={label}
+          clubNumber={item.club.clubNumber}
+          roundId={item.notes.roundId}
+          endpoint={item.notes.endpoint}
+          entries={item.notes.entries}
+          maxLength={CLUB_NOTE_MAX_LENGTH}
+          shown={CLUB_TIMELINE_SHOWN}
+        />
+      ) : null}
+    </div>
   );
 }
 
-export function ClubReportList({ items }: { items: ClubReportItem[] }) {
-  if (items.length === 0) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        No clubs for these filters: nobody registered there has a club officer role and no officer
-        training was completed there this round.
-      </p>
-    );
-  }
+function itemKey(item: ClubReportItem) {
+  return item.club.clubNumber ?? "none";
+}
 
+/** Each club in full: a card per club on phones, one row per club in a table on wide screens. */
+function ClubTable({ items, caption }: { items: ClubReportItem[]; caption: string }) {
   return (
     <>
       <div className="space-y-3 lg:hidden">
         {items.map((item) => (
-          <Card key={item.club.clubNumber ?? "none"}>
+          <Card key={itemKey(item)}>
             <CardHeader>
               <CardTitle className="text-base">
-                <h3>{clubTitle(item.club)}</h3>
+                <h4>{clubTitle(item.club)}</h4>
               </CardTitle>
               <CardDescription>{clubPlace(item.club) || "No district given"}</CardDescription>
             </CardHeader>
@@ -366,9 +385,7 @@ export function ClubReportList({ items }: { items: ClubReportItem[] }) {
 
       <div className="hidden overflow-x-auto lg:block">
         <Table>
-          <caption className="sr-only">
-            Officer training status per club and role, clubs furthest from the goal first
-          </caption>
+          <caption className="sr-only">{caption}</caption>
           <TableHeader>
             <TableRow>
               <TableHead scope="col">Club</TableHead>
@@ -384,10 +401,10 @@ export function ClubReportList({ items }: { items: ClubReportItem[] }) {
           </TableHeader>
           <TableBody>
             {items.map((item) => (
-              <TableRow key={item.club.clubNumber ?? "none"} className="align-top">
+              <TableRow key={itemKey(item)} className="align-top">
                 <TableHead
                   scope="row"
-                  className="h-auto min-w-52 py-2 font-normal whitespace-normal"
+                  className="h-auto min-w-64 py-2 font-normal whitespace-normal"
                 >
                   <p className="font-medium">{clubTitle(item.club)}</p>
                   <p className="text-xs text-muted-foreground">{clubPlace(item.club)}</p>
@@ -411,5 +428,168 @@ export function ClubReportList({ items }: { items: ClubReportItem[] }) {
         </Table>
       </div>
     </>
+  );
+}
+
+/** One line per club (name, area, counts); its roles and follow-up only when opened. */
+function CompactClubList({ items, label }: { items: ClubReportItem[]; label: string }) {
+  return (
+    <ul className="divide-y rounded-lg border" aria-label={label}>
+      {items.map((item) => {
+        const area = areaLabel(item.club);
+        return (
+          <li key={itemKey(item)}>
+            <details className="group p-3 text-sm">
+              <summary className="flex min-h-8 cursor-pointer flex-wrap items-baseline gap-x-2">
+                <span className="font-medium">{clubTitle(item.club)}</span>
+                <span className="text-xs text-muted-foreground">
+                  {[
+                    area,
+                    `${item.club.trainedCount}/${CLUB_OFFICER_ROLES.length} on TLI`,
+                    item.club.officialTrained !== null
+                      ? `Toastmasters says ${item.club.officialTrained}`
+                      : null,
+                    item.notes?.entries.length
+                      ? `${item.notes.entries.length} follow-up${item.notes.entries.length === 1 ? "" : "s"}`
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              </summary>
+              <div className="mt-3 space-y-3">
+                <RoleList club={item.club} />
+                <OtherCompletions club={item.club} />
+                <Actions item={item} />
+              </div>
+            </details>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function Section({
+  id,
+  title,
+  count,
+  description,
+  children,
+}: {
+  id: string;
+  title: string;
+  count: number;
+  description: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  if (count === 0) return null;
+  return (
+    <section aria-labelledby={id} className="space-y-3">
+      <div>
+        <h3 id={id} className="text-lg font-semibold tracking-tight">
+          {title} <span className="text-muted-foreground tabular-nums">({count})</span>
+        </h3>
+        <p className="text-sm text-muted-foreground">{description}</p>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function plural(count: number, one: string, many: string) {
+  return count === 1 ? one : many;
+}
+
+/**
+ * The clubs in the order a leader acts on them (src/lib/club-sections.ts): "Act now", "At the
+ * goal", "Nobody on TLI yet" (one compact list with the registration link to share) and "Other
+ * clubs".
+ */
+export function ClubReportList({
+  items,
+  invite,
+}: {
+  items: ClubReportItem[];
+  /** The registration link and message for clubs with nobody on TLI. */
+  invite?: ClubInvite | null;
+}) {
+  if (items.length === 0) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        No clubs for these filters: nobody registered there has a club officer role and no officer
+        training was completed there this round.
+      </p>
+    );
+  }
+
+  const sections = sectionClubs(items, (item) => item.club);
+  const nobody = sections.nobodyYet.length;
+
+  return (
+    <div className="space-y-8">
+      <Section
+        id="clubs-act-now"
+        title="Act now"
+        count={sections.actNow.length}
+        description={`Someone registered hasn't finished, or the club is one or two short of ${OFFICERS_TRAINED_GOAL}. Closest to the goal first.`}
+      >
+        <ClubTable
+          items={sections.actNow}
+          caption="Clubs to act on now, closest to the goal first: officer training status per role"
+        />
+      </Section>
+
+      <Section
+        id="clubs-at-goal"
+        title="At the goal"
+        count={sections.atGoal.length}
+        description={`${OFFICERS_TRAINED_GOAL} or more of the 7 roles trained this round. Open a club to see who's left.`}
+      >
+        <CompactClubList items={sections.atGoal} label="Clubs at the goal" />
+      </Section>
+
+      <Section
+        id="clubs-nobody-yet"
+        title="Nobody on TLI yet"
+        count={nobody}
+        description={`${nobody} ${plural(nobody, "club has", "clubs have")} nobody registered on TLI and nothing trained. Share the registration link with their officers; open a club to see its roles.`}
+      >
+        {invite ? (
+          <div className="space-y-2 rounded-lg border border-dashed p-3 text-sm">
+            <p>
+              Registration link: <span className="font-medium break-all">{invite.url}</span>
+            </p>
+            <CopyText
+              items={[
+                {
+                  label: "Copy registration message",
+                  text: invite.message,
+                  copied: "Registration message copied. Paste it into the clubs' groups.",
+                },
+                {
+                  label: "Copy link",
+                  text: invite.url,
+                  copied: "Registration link copied.",
+                },
+              ]}
+            />
+          </div>
+        ) : null}
+        <CompactClubList items={sections.nobodyYet} label="Clubs with nobody on TLI yet" />
+      </Section>
+
+      <Section
+        id="clubs-other"
+        title="Other clubs"
+        count={sections.other.length}
+        description={`Three or more short of ${OFFICERS_TRAINED_GOAL}, with nobody registered waiting to finish: the roles still to fill need officers to register.`}
+      >
+        <ClubTable
+          items={sections.other}
+          caption="Other clubs: officer training status per club and role"
+        />
+      </Section>
+    </div>
   );
 }

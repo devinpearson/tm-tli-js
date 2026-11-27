@@ -86,9 +86,9 @@ describe("loadRoundOverview", () => {
       rolesTrained: { online: 4, inPerson: 1, total: 5 },
       roleSlots: 21,
     });
-    expect(overview.summary.topAtRisk.map((club) => [club.clubNumber, club.needed])).toEqual([
-      ["3000", 4],
+    expect(overview.summary.closestToGoal.map((club) => [club.clubNumber, club.needed])).toEqual([
       ["2000", 3],
+      ["3000", 4],
     ]);
   });
 

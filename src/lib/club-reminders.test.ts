@@ -10,6 +10,9 @@ import {
   firstName,
   lastRemindedLabel,
   nextReminderAt,
+  remindedPeopleLabel,
+  reminderStateLabel,
+  shortName,
 } from "./club-reminders";
 import { buildClubStatus } from "./club-status";
 
@@ -186,7 +189,8 @@ describe("clubReminderActions", () => {
       now,
     });
     expect(rateLimited.canRemind).toBe(false);
-    expect(rateLimited.lastReminded).toEndWith("by Ann");
+    expect(rateLimited.rateLimited).toBe(true);
+    expect(rateLimited.lastReminded).toBe("Reminded yesterday by Ann · again from 17 Jul");
     expect("endpoint" in rateLimited).toBe(false);
   });
 });
@@ -208,5 +212,94 @@ describe("buildClubReminderEmail with several roles", () => {
       unsubscribeUrl: "https://tli.example.test/unsubscribe?token=abc",
     });
     expect(email.text).toContain("You're listed as Club Secretary and Club Treasurer");
+  });
+});
+
+describe("reminderStateLabel", () => {
+  const now = new Date("2026-11-27T12:00:00Z");
+
+  test("says just now and by you for the viewer's own reminder, with when it can be sent again", () => {
+    expect(
+      reminderStateLabel({
+        last: {
+          createdAt: new Date(now.getTime() - 60_000),
+          sentByName: "Rajesh Naidoo",
+          sentById: "u1",
+        },
+        viewerId: "u1",
+        now,
+      }),
+    ).toBe("Reminded just now by you · again from 30 Nov");
+  });
+
+  test("names someone else by first name and initial", () => {
+    expect(
+      reminderStateLabel({
+        last: {
+          createdAt: new Date(now.getTime() - 2 * DAY),
+          sentByName: "Ann Peters",
+          sentById: "u2",
+        },
+        viewerId: "u1",
+        now,
+      }),
+    ).toBe("Reminded 2 days ago by Ann P. · again from 28 Nov");
+  });
+
+  test("says 'Last reminded' once the club can be reminded again", () => {
+    expect(
+      reminderStateLabel({
+        last: { createdAt: new Date(now.getTime() - 5 * DAY), sentByName: "Ann Peters" },
+        now,
+      }),
+    ).toBe("Last reminded 5 days ago by Ann P.");
+  });
+});
+
+describe("remindedPeopleLabel", () => {
+  test("short names with every role", () => {
+    expect(
+      remindedPeopleLabel([
+        { name: "Ann Peters", roles: ["Club President"] },
+        { name: "Nomsa Dlamini", roles: ["Club Secretary", "Club Treasurer"] },
+      ]),
+    ).toBe("Ann P. (Club President), Nomsa D. (Club Secretary and Club Treasurer)");
+    expect(shortName("Cher")).toBe("Cher");
+  });
+});
+
+describe("clubReminderActions with nobody to remind", () => {
+  test("says there is nobody outstanding", () => {
+    const [empty] = buildClubStatus({
+      completions: [],
+      officers: [],
+      listedClubs: [
+        {
+          clubNumber: "55",
+          clubName: "Quiet Club",
+          district: "74",
+          division: "D",
+          area: "01",
+          status: "Active",
+          officersTrained: { round1: 0, round2: 0 },
+          fiscalYear: null,
+        },
+      ],
+      round: { endsOn: new Date("2026-08-31Z") },
+    });
+    const actions = clubReminderActions({
+      club: empty,
+      round: {
+        id: "r1",
+        name: "R1",
+        startsOn: new Date("2026-06-01Z"),
+        endsOn: new Date("2026-08-31Z"),
+      },
+      last: null,
+      now: new Date("2026-07-15T10:00:00Z"),
+      timeZone: "UTC",
+      origin: "https://tli.example.test",
+    });
+    expect(actions).toMatchObject({ outstanding: 0, canRemind: false, rateLimited: false });
   });
 });

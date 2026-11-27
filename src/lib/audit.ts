@@ -48,6 +48,9 @@ export const AUDIT_ACTIONS = {
   courseScheduledUnpublish: "course.scheduledUnpublish",
   // Written when an admin saves a training round's result (src/lib/round-snapshots.ts).
   roundSnapshot: "round.snapshot",
+  // Written when an admin or leader adds or deletes a follow-up note on a club (src/lib/club-notes.ts).
+  clubNoteAdd: "clubNote.add",
+  clubNoteDelete: "clubNote.delete",
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
@@ -73,6 +76,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   [AUDIT_ACTIONS.courseScheduledPublish]: "Course published on schedule",
   [AUDIT_ACTIONS.courseScheduledUnpublish]: "Course unpublished on schedule",
   [AUDIT_ACTIONS.roundSnapshot]: "Round result saved",
+  [AUDIT_ACTIONS.clubNoteAdd]: "Club note added",
+  [AUDIT_ACTIONS.clubNoteDelete]: "Club note deleted",
 };
 
 /** The actor name of entries written by scheduled jobs, which have no account. */

@@ -17,6 +17,7 @@ import {
   type ClubStatusRow,
   loadClubStatus,
   type OutstandingOfficer,
+  type OutstandingPerson,
   outstandingPeople,
 } from "@/lib/club-status";
 import { canonicalClubNumber } from "@/lib/clubs";
@@ -24,6 +25,7 @@ import { EMAIL_BRAND, renderEmail } from "@/lib/email-templates";
 import { logger } from "@/lib/logger";
 import {
   CLUB_OFFICER_ROLES,
+  type ClubOfficerRole,
   formatRoundDate,
   getTimeZone,
   OFFICERS_TRAINED_GOAL,
@@ -37,7 +39,13 @@ export const CLUB_REMINDER_INTERVAL_DAYS = 3;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export type LastClubReminder = { createdAt: Date; sentByName: string; recipients: number };
+export type LastClubReminder = {
+  createdAt: Date;
+  sentByName: string;
+  recipients: number;
+  /** Who sent it, so the viewer's own reminder reads "by you"; null when the account is gone. */
+  sentById?: string | null;
+};
 
 /** When the club may next be reminded, or null when it may be now. */
 export function nextReminderAt(
@@ -88,6 +96,60 @@ export function firstName(name: string): string {
   return name.trim().split(/\s+/)[0] ?? "";
 }
 
+/** "Pat P.": first name and last initial, for other people's names. A single name stays as is. */
+export function shortName(name: string | null | undefined): string {
+  const parts = (name ?? "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "";
+  if (parts.length === 1) return parts[0];
+  const initial = Array.from(parts[parts.length - 1])[0]?.toLocaleUpperCase() ?? "";
+  return `${parts[0]} ${initial}.`;
+}
+
+/** A reminder sent this many minutes ago or less reads "just now". */
+const JUST_NOW_MINUTES = 10;
+
+/** "30 Nov": a day and short month in `timeZone`. */
+export function shortDate(when: Date, timeZone = "UTC"): string {
+  return new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "short" }).format(
+    when,
+  );
+}
+
+/**
+ * The reminder button's text once a club has been reminded: "Reminded just now by you · again
+ * from 30 Nov" or "Reminded 2 days ago by Ann P. · again from 30 Nov" while the club can't be
+ * reminded again, else "Last reminded 5 days ago by Ann P.".
+ */
+export function reminderStateLabel(input: {
+  last: Pick<LastClubReminder, "createdAt" | "sentByName" | "sentById">;
+  viewerId?: string | null;
+  now?: Date;
+  timeZone?: string;
+}): string {
+  const now = input.now ?? new Date();
+  const timeZone = input.timeZone ?? "UTC";
+  const { last } = input;
+  const minutes = (now.getTime() - last.createdAt.getTime()) / 60_000;
+  const when =
+    minutes <= JUST_NOW_MINUTES ? "just now" : daysAgoLabel(last.createdAt, now, timeZone);
+  const by =
+    input.viewerId && last.sentById === input.viewerId ? "you" : shortName(last.sentByName);
+  const nextAt = nextReminderAt(last, now);
+  return nextAt
+    ? `Reminded ${when} by ${by} · again from ${shortDate(nextAt, timeZone)}`
+    : `Last reminded ${when} by ${by}`;
+}
+
+/** "Ann P. (Club President), Bo K. (Club Secretary and Club Treasurer)". */
+export function remindedPeopleLabel(people: { name: string; roles: readonly string[] }[]): string {
+  return people
+    .map(
+      (person) =>
+        `${shortName(person.name)}${person.roles.length ? ` (${person.roles.join(" and ")})` : ""}`,
+    )
+    .join(", ");
+}
+
 function clubLabel(club: Pick<ClubStatusRow, "clubName" | "clubNumber">): string {
   return club.clubName?.trim() || `Club ${club.clubNumber}`;
 }
@@ -123,8 +185,8 @@ export function clubWhatsAppMessage(input: {
 
 /**
  * What a club's reminder buttons show: whether "Remind outstanding officers" is on (and why
- * not), when it was last used, and the WhatsApp message. Used by the admin Clubs report and the
- * leader view alike.
+ * not), who there is to remind, the last reminder ("Reminded 2 days ago by Ann P. · again from
+ * 30 Nov"), and the WhatsApp message. Used by the admin Clubs report and the leader view alike.
  */
 export function clubReminderActions(input: {
   club: Pick<ClubStatusRow, "clubName" | "clubNumber" | "roles" | "trainedCount" | "needed">;
@@ -134,6 +196,8 @@ export function clubReminderActions(input: {
   timeZone: string;
   origin: string;
   endpoint?: string;
+  /** The person viewing, so their own reminder reads "by you". */
+  viewerId?: string | null;
 }) {
   const { club, round, last, now, timeZone } = input;
   const isOpen = roundStatus(round, now, timeZone) === "current";
@@ -150,7 +214,13 @@ export function clubReminderActions(input: {
     roundId: round.id,
     canRemind: disabledReason === null,
     disabledReason,
-    lastReminded: last ? lastRemindedLabel(last, now, timeZone) : null,
+    /** People registered at the club who haven't finished: 0 means nobody to remind. */
+    outstanding,
+    /** Reminded recently enough that the club can't be reminded again yet. */
+    rateLimited: Boolean(nextAt),
+    lastReminded: last
+      ? reminderStateLabel({ last, viewerId: input.viewerId, now, timeZone })
+      : null,
     whatsAppMessage: clubWhatsAppMessage({
       club,
       roundName: round.name,
@@ -220,7 +290,13 @@ export async function loadLastClubReminders(
   const reminders = await prisma.clubReminder.findMany({
     where: { roundId, ...(clubNumbers ? { clubNumber: { in: clubNumbers } } : {}) },
     orderBy: { createdAt: "desc" },
-    select: { clubNumber: true, createdAt: true, sentByName: true, recipients: true },
+    select: {
+      clubNumber: true,
+      createdAt: true,
+      sentByName: true,
+      sentById: true,
+      recipients: true,
+    },
   });
   const latest = new Map<string, LastClubReminder>();
   for (const { clubNumber, ...reminder } of reminders) {
@@ -237,15 +313,10 @@ type SendFn = (message: {
   headers?: Record<string, string>;
 }) => Promise<unknown>;
 
-export type ClubReminderResult =
-  | {
-      ok: true;
-      sent: number;
-      failed: number;
-      /** Outstanding officers skipped because reminder emails are off for them. */
-      optedOut: number;
-      reminder: LastClubReminder;
-    }
+/** Someone a reminder goes to (or was skipped for): name and roles, never the email address. */
+export type ReminderPerson = { name: string; roles: ClubOfficerRole[] };
+
+export type ClubReminderRefusal =
   | { ok: false; reason: "invalid_club" | "sender_missing"; error: string }
   | { ok: false; reason: "round_not_open"; error: string }
   | { ok: false; reason: "no_recipients"; error: string; optedOut: number }
@@ -258,11 +329,23 @@ export type ClubReminderResult =
     }
   | { ok: false; reason: "send_failed"; error: string };
 
+export type ClubReminderResult =
+  | {
+      ok: true;
+      sent: number;
+      failed: number;
+      /** Outstanding officers skipped because reminder emails are off for them. */
+      optedOut: number;
+      reminder: LastClubReminder;
+      /** Who the email went to (names and roles). */
+      recipients: ReminderPerson[];
+      /** When the club may be reminded again. */
+      nextAt: Date;
+    }
+  | ClubReminderRefusal;
+
 /** The HTTP status for each refusal, for the routes that send reminders. */
-export const CLUB_REMINDER_STATUS: Record<
-  Exclude<ClubReminderResult, { ok: true }>["reason"],
-  number
-> = {
+export const CLUB_REMINDER_STATUS: Record<ClubReminderRefusal["reason"], number> = {
   invalid_club: 400,
   sender_missing: 403,
   round_not_open: 409,
@@ -270,6 +353,167 @@ export const CLUB_REMINDER_STATUS: Record<
   rate_limited: 429,
   send_failed: 502,
 };
+
+/**
+ * What the preview shows in place of each officer's own one-click unsubscribe link (the link
+ * carries a token that unsubscribes them, so it's never shown to the sender).
+ */
+export const PREVIEW_UNSUBSCRIBE_LINK = "(their own unsubscribe link)";
+
+export type ClubReminderPreview = {
+  ok: true;
+  clubNumber: string;
+  clubName: string | null;
+  /** The reminder is sent in this person's name ("<name> sent this reminder…"). */
+  senderName: string;
+  subject: string;
+  /** One email per person, exactly as it will be sent but for the unsubscribe link. */
+  messages: (ReminderPerson & { text: string })[];
+  /** Outstanding people who won't be emailed, and why. */
+  skipped: (ReminderPerson & { reason: "reminders_off" })[];
+};
+
+type Prepared = {
+  clubNumber: string;
+  club: ClubStatusRow;
+  sender: { id: string; name: string | null; email: string };
+  senderName: string;
+  recipients: { officer: OutstandingPerson; email: string }[];
+  skipped: OutstandingPerson[];
+};
+
+function rateLimitedRefusal(last: LastClubReminder, nextAt: Date, now: Date): ClubReminderRefusal {
+  return {
+    ok: false,
+    reason: "rate_limited",
+    last,
+    nextAt,
+    error: `This club was reminded ${daysAgoLabel(last.createdAt, now, getTimeZone())} by ${last.sentByName}. Clubs can be reminded once every ${CLUB_REMINDER_INTERVAL_DAYS} days.`,
+  };
+}
+
+/** Who'd be reminded and who skipped, for sending and for the preview alike. */
+async function prepareClubReminder(options: {
+  clubNumber: string;
+  round: RoundDates;
+  sender: { id: string };
+  now: Date;
+}): Promise<Prepared | ClubReminderRefusal> {
+  const { round, now } = options;
+  const clubNumber = canonicalClubNumber(options.clubNumber);
+  if (!clubNumber) return { ok: false, reason: "invalid_club", error: "That isn't a club number." };
+  if (roundStatus(round, now, getTimeZone()) !== "current") {
+    return {
+      ok: false,
+      reason: "round_not_open",
+      error: "Reminders can only be sent during the round that's open now.",
+    };
+  }
+
+  const prisma = await db();
+  const sender = await findActor(prisma, options.sender.id);
+  if (!sender) return { ok: false, reason: "sender_missing", error: "Your account wasn't found." };
+  const senderName = sender.name?.trim() || sender.email;
+
+  const { rows } = await loadClubStatus({ round, clubNumbers: [clubNumber], includeListed: false });
+  const club = rows[0];
+  // Each person once, even when they're outstanding for two roles.
+  const outstanding = club ? outstandingPeople(club) : [];
+  const people = outstanding.length
+    ? await prisma.user.findMany({
+        where: { id: { in: outstanding.map((person) => person.userId) } },
+        select: { id: true, email: true, emailReminders: true },
+      })
+    : [];
+  const byId = new Map(people.map((person) => [person.id, person]));
+  const recipients: Prepared["recipients"] = [];
+  const skipped: OutstandingPerson[] = [];
+  for (const officer of outstanding) {
+    const person = byId.get(officer.userId);
+    if (person?.emailReminders && person.email) recipients.push({ officer, email: person.email });
+    else skipped.push(officer);
+  }
+  if (!club || recipients.length === 0) {
+    return {
+      ok: false,
+      reason: "no_recipients",
+      optedOut: skipped.length,
+      error: skipped.length
+        ? "Everyone outstanding has turned reminder emails off. Try the WhatsApp message instead."
+        : "Nobody registered at this club is waiting to finish officer training.",
+    };
+  }
+  return { clubNumber, club, sender, senderName, recipients, skipped };
+}
+
+function reminderEmailFor(
+  prepared: Prepared,
+  officer: OutstandingPerson,
+  round: RoundDates,
+  origin: string,
+  unsubscribeLink: string,
+) {
+  return buildClubReminderEmail({
+    officer,
+    club: prepared.club,
+    roundName: round.name,
+    roundEndsOn: round.endsOn,
+    senderName: prepared.senderName,
+    origin,
+    unsubscribeUrl: unsubscribeLink,
+  });
+}
+
+/**
+ * What "Remind outstanding officers" would send now, without sending it: who gets it (names and
+ * roles), who's skipped, and each email's subject and text (the unsubscribe link aside). Refuses
+ * the same way sending would, rate limit included. The caller decides who may preview.
+ */
+export async function previewClubReminder(options: {
+  clubNumber: string;
+  round: RoundDates;
+  sender: { id: string };
+  origin: string;
+  now?: Date;
+}): Promise<ClubReminderPreview | ClubReminderRefusal> {
+  const now = options.now ?? new Date();
+  const prepared = await prepareClubReminder({ ...options, now });
+  if (!("club" in prepared)) return prepared;
+
+  const prisma = await db();
+  const last = await prisma.clubReminder.findFirst({
+    where: { clubNumber: prepared.clubNumber, roundId: options.round.id },
+    orderBy: { createdAt: "desc" },
+    select: { createdAt: true, sentByName: true, sentById: true, recipients: true },
+  });
+  const nextAt = nextReminderAt(last, now);
+  if (last && nextAt) return rateLimitedRefusal(last, nextAt, now);
+
+  // Built with a stand-in link (emails need an absolute one), then shown as the placeholder.
+  const standIn = unsubscribeUrl(options.origin, "preview");
+  const messages = prepared.recipients.map(({ officer }) => {
+    const email = reminderEmailFor(prepared, officer, options.round, options.origin, standIn);
+    return {
+      name: officer.name,
+      roles: officer.roles,
+      subject: email.subject,
+      text: email.text.split(standIn).join(PREVIEW_UNSUBSCRIBE_LINK),
+    };
+  });
+  return {
+    ok: true,
+    clubNumber: prepared.clubNumber,
+    clubName: prepared.club.clubName,
+    senderName: prepared.senderName,
+    subject: messages[0]?.subject ?? "",
+    messages: messages.map(({ subject: _subject, ...message }) => message),
+    skipped: prepared.skipped.map((person) => ({
+      name: person.name,
+      roles: person.roles,
+      reason: "reminders_off" as const,
+    })),
+  };
+}
 
 /**
  * Emails a club's outstanding officers about `round`. The caller has already decided `sender`
@@ -287,55 +531,19 @@ export async function sendClubReminder(options: {
 }): Promise<ClubReminderResult> {
   const now = options.now ?? new Date();
   const { round } = options;
-  const clubNumber = canonicalClubNumber(options.clubNumber);
-  if (!clubNumber) return { ok: false, reason: "invalid_club", error: "That isn't a club number." };
-  if (roundStatus(round, now, getTimeZone()) !== "current") {
-    return {
-      ok: false,
-      reason: "round_not_open",
-      error: "Reminders can only be sent during the round that's open now.",
-    };
-  }
+  const prepared = await prepareClubReminder({ ...options, now });
+  if (!("club" in prepared)) return prepared;
+  const { clubNumber, club, sender, senderName, recipients } = prepared;
+  const optedOut = prepared.skipped.length;
 
   const prisma = await db();
   const send = options.send ?? (await import("@/lib/email")).sendEmail;
-  const sender = await findActor(prisma, options.sender.id);
-  if (!sender) return { ok: false, reason: "sender_missing", error: "Your account wasn't found." };
-  const senderName = sender.name?.trim() || sender.email;
-
-  const { rows } = await loadClubStatus({ round, clubNumbers: [clubNumber], includeListed: false });
-  const club = rows[0];
-  // Each person once, even when they're outstanding for two roles.
-  const outstanding = club ? outstandingPeople(club) : [];
-  const people = outstanding.length
-    ? await prisma.user.findMany({
-        where: { id: { in: outstanding.map((person) => person.userId) } },
-        select: { id: true, email: true, emailReminders: true },
-      })
-    : [];
-  const byId = new Map(people.map((person) => [person.id, person]));
-  const recipients = outstanding.flatMap((officer) => {
-    const person = byId.get(officer.userId);
-    return person?.emailReminders ? [{ officer, email: person.email }] : [];
-  });
-  const optedOut = outstanding.length - recipients.length;
-  if (!club || recipients.length === 0) {
-    return {
-      ok: false,
-      reason: "no_recipients",
-      optedOut,
-      error: optedOut
-        ? "Everyone outstanding has turned reminder emails off. Try the WhatsApp message instead."
-        : "Nobody registered at this club is waiting to finish officer training.",
-    };
-  }
-
   const claim = await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`club-reminder:${clubNumber}`}))`;
     const last = await tx.clubReminder.findFirst({
       where: { clubNumber, roundId: round.id },
       orderBy: { createdAt: "desc" },
-      select: { createdAt: true, sentByName: true, recipients: true },
+      select: { createdAt: true, sentByName: true, sentById: true, recipients: true },
     });
     const nextAt = nextReminderAt(last, now);
     if (last && nextAt) return { claimed: false as const, last, nextAt };
@@ -351,37 +559,22 @@ export async function sendClubReminder(options: {
     });
     return { claimed: true as const, reminder };
   });
-  if (!claim.claimed) {
-    return {
-      ok: false,
-      reason: "rate_limited",
-      last: claim.last,
-      nextAt: claim.nextAt,
-      error: `This club was reminded ${daysAgoLabel(claim.last.createdAt, now, getTimeZone())} by ${claim.last.sentByName}. Clubs can be reminded once every ${CLUB_REMINDER_INTERVAL_DAYS} days.`,
-    };
-  }
+  if (!claim.claimed) return rateLimitedRefusal(claim.last, claim.nextAt, now);
 
-  let sent = 0;
   let failed = 0;
+  const reached: ReminderPerson[] = [];
   for (const { officer, email } of recipients) {
     try {
       const link = unsubscribeUrl(options.origin, createUnsubscribeToken(officer.userId));
-      const message = buildClubReminderEmail({
-        officer,
-        club,
-        roundName: round.name,
-        roundEndsOn: round.endsOn,
-        senderName,
-        origin: options.origin,
-        unsubscribeUrl: link,
-      });
+      const message = reminderEmailFor(prepared, officer, round, options.origin, link);
       await send({ to: email, ...message, headers: listUnsubscribeHeaders(link) });
-      sent += 1;
+      reached.push({ name: officer.name, roles: officer.roles });
     } catch (error) {
       failed += 1;
       logger.error("Club reminder email failed", { userId: officer.userId, clubNumber, error });
     }
   }
+  const sent = reached.length;
 
   if (sent === 0) {
     await prisma.clubReminder.delete({ where: { id: claim.reminder.id } });
@@ -406,7 +599,14 @@ export async function sendClubReminder(options: {
     sent,
     failed,
     optedOut,
-    reminder: { createdAt: claim.reminder.createdAt, sentByName: senderName, recipients: sent },
+    recipients: reached,
+    nextAt: nextReminderAt(claim.reminder, now) ?? now,
+    reminder: {
+      createdAt: claim.reminder.createdAt,
+      sentByName: senderName,
+      sentById: sender.id,
+      recipients: sent,
+    },
   };
 }
 

@@ -74,6 +74,7 @@ model User {
   trainingCredits TrainingCredit[]   @relation("TrainingCreditUser")
   creditsGranted  TrainingCredit[]   @relation("TrainingCreditGrantor")
   roundSnapshots  RoundSnapshot[]
+  clubNotes       ClubNote[]         @relation("ClubNoteAuthor")
 }
 
 model Account {
@@ -509,4 +510,22 @@ model TrainingCredit {
 
   @@unique([userId, roundId])
   @@index([roundId, clubNumber])
+}
+
+/// A short follow-up note on a club for its leaders ("AD called Tuesday, President away until the
+/// 10th"), so Area and Division Directors and admins don't double-message officers. Visible to
+/// admins and leaders whose scope includes the club.
+model ClubNote {
+  id         String   @id @default(cuid())
+  clubNumber String
+  roundId    String?
+  body       String
+  authorId   String?
+  /// The author's name at the time, so the note stays readable without the account.
+  authorName String
+  createdAt  DateTime @default(now())
+
+  author User? @relation("ClubNoteAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([clubNumber, createdAt])
 }

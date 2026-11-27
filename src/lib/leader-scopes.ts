@@ -409,3 +409,26 @@ export async function loadLeaderView(
     visible: filterToArea(rows, areaFilter),
   } as const;
 }
+
+/**
+ * Whether a leader may act on a club (remind its officers, keep notes on it): "no_scope" when
+ * they have no leader scope, "not_in_scope" when the club isn't inside one, else the club's row.
+ * The club's place comes from the reports API's listing, else TLI's records, for `round`; never
+ * from the request.
+ */
+export async function loadLeaderClub(
+  userId: string,
+  clubNumber: string,
+  round: RoundDates,
+): Promise<
+  | { state: "no_scope" }
+  | { state: "not_in_scope" }
+  | { state: "ok"; club: ClubStatusRow & { clubNumber: string } }
+> {
+  const scopes = distinctScopes(await loadLeaderScopes(userId));
+  if (scopes.length === 0) return { state: "no_scope" };
+  const { rows } = await loadScopedClubStatus(scopes, round);
+  const club = findClubRow(rows, clubNumber);
+  if (!club?.clubNumber) return { state: "not_in_scope" };
+  return { state: "ok", club: { ...club, clubNumber: club.clubNumber } };
+}

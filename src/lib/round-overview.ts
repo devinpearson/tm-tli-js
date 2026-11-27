@@ -1,16 +1,16 @@
 /**
  * The admin overview's "Current round" section: the question asked every month, how many clubs
- * have four of seven officers trained this round, which are at risk and how long is left.
+ * have four of seven officers trained this round, which are closest to it and how long is left.
  *
  * Built from the Clubs report's rows (loadClubStatus), so the numbers match /admin/clubs. The
  * rules are pure (and unit-tested); the loader at the bottom reads the database and the API.
  */
 
+import { CLOSEST_TO_GOAL_LIMIT, closestToGoalClubs } from "@/lib/club-sections";
 import {
   type ClubStatusRow,
   loadClubStatus,
   type OfficialListState,
-  sortByRisk,
   trainedRoleCounts,
 } from "@/lib/club-status";
 import {
@@ -28,8 +28,8 @@ import {
 /** A round ending within this many days (counting today) is "ending soon". */
 export const ROUND_ENDING_SOON_DAYS = 14;
 
-/** How many at-risk clubs the overview lists. */
-export const OVERVIEW_AT_RISK_LIMIT = 5;
+/** How many clubs the overview lists as closest to the goal. */
+export const OVERVIEW_CLOSEST_LIMIT = CLOSEST_TO_GOAL_LIMIT;
 
 export function isRoundEndingSoon(daysLeft: number): boolean {
   return daysLeft <= ROUND_ENDING_SOON_DAYS;
@@ -47,14 +47,6 @@ export function nextUpcomingRound<T extends RoundDates>(
       .filter((round) => dateKey(round.startsOn) > today)
       .sort((a, b) => a.startsOn.getTime() - b.startsOn.getTime())[0] ?? null
   );
-}
-
-/** Clubs below the goal, furthest from it first (the "No club given" bucket is left out). */
-export function topAtRiskClubs<T extends ClubStatusRow>(
-  rows: T[],
-  limit = OVERVIEW_AT_RISK_LIMIT,
-): T[] {
-  return sortByRisk(rows.filter((row) => row.clubNumber && !row.meetsGoal)).slice(0, limit);
 }
 
 /** The Clubs report filtered to a club's area (or division, or district), for the round. */
@@ -83,14 +75,15 @@ export type RoundOverviewSummary = {
   rolesTrained: { online: number; inPerson: number; total: number };
   /** Club officer roles across all clubs (clubs × 7). */
   roleSlots: number;
-  topAtRisk: ClubStatusRow[];
+  /** Quick wins: clubs below the goal closest to it, with someone on TLI first. */
+  closestToGoal: ClubStatusRow[];
 };
 
 /** The overview numbers for a round's club rows. */
 export function summarizeRoundOverview(
   rows: ClubStatusRow[],
   official: Pick<OfficialListState, "state">,
-  limit = OVERVIEW_AT_RISK_LIMIT,
+  limit = OVERVIEW_CLOSEST_LIMIT,
 ): RoundOverviewSummary {
   const clubs = rows.filter((row) => row.clubNumber);
   const rolesTrained = { online: 0, inPerson: 0, total: 0 };
@@ -108,7 +101,7 @@ export function summarizeRoundOverview(
     clubsWithNoneTrained: clubs.filter((row) => row.trainedCount === 0).length,
     rolesTrained,
     roleSlots: clubs.length * CLUB_OFFICER_ROLES.length,
-    topAtRisk: topAtRiskClubs(clubs, limit),
+    closestToGoal: closestToGoalClubs(clubs, limit),
   };
 }
 

@@ -13,13 +13,16 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { requireAdmin } from "@/lib/admin";
 import { auth } from "@/lib/auth";
 import { getAppOrigin } from "@/lib/certificates";
+import { loadClubTimelines } from "@/lib/club-notes";
 import {
   CLUB_REMINDER_INTERVAL_DAYS,
   clubReminderActions,
   loadLastClubReminders,
 } from "@/lib/club-reminders";
+import { registrationInviteMessage, registrationUrl } from "@/lib/club-sections";
 import { leaderSummary, loadLeaderView, scopeLabel } from "@/lib/leader-scopes";
 import {
   formatRoundDate,
@@ -33,6 +36,7 @@ export const metadata: Metadata = {
 };
 
 const LEADER_REMINDER_ENDPOINT = "/api/leader/clubs/reminders";
+const LEADER_NOTES_ENDPOINT = "/api/leader/clubs/notes";
 
 const SELECT_CLASS =
   "min-h-11 w-full rounded-lg border border-input bg-transparent px-2.5 text-base md:text-sm";
@@ -89,8 +93,8 @@ export default async function LeaderPage({
       <h2 className="text-2xl font-semibold tracking-tight">{title}</h2>
       <p className="mt-1 text-muted-foreground">
         Officer training for your clubs: Distinguished Club Program goal 9 needs at least{" "}
-        {OFFICERS_TRAINED_GOAL} of the 7 club officers trained in each round. Clubs furthest from{" "}
-        {OFFICERS_TRAINED_GOAL} come first.
+        {OFFICERS_TRAINED_GOAL} of the 7 club officers trained in each round. Clubs you can act on
+        now come first.
       </p>
     </div>
   );
@@ -109,10 +113,12 @@ export default async function LeaderPage({
   const { round, timeZone, rows, visible, areas, areaFilter, official } = view;
   const now = new Date();
   const clubNumbers = rows.flatMap((row) => (row.clubNumber ? [row.clubNumber] : []));
-  const [reminders, origin] = await Promise.all([
+  const [reminders, origin, isAdmin] = await Promise.all([
     loadLastClubReminders(round.id, clubNumbers),
     getAppOrigin(),
+    requireAdmin(session).then(Boolean),
   ]);
+  const timelines = await loadClubTimelines(clubNumbers, { id: userId, isAdmin }, timeZone);
   const items: ClubReportItem[] = visible.map((club) => ({
     club,
     actions: club.clubNumber
@@ -124,9 +130,25 @@ export default async function LeaderPage({
           timeZone,
           origin,
           endpoint: LEADER_REMINDER_ENDPOINT,
+          viewerId: userId,
         })
       : null,
+    notes: club.clubNumber
+      ? {
+          endpoint: LEADER_NOTES_ENDPOINT,
+          roundId: round.id,
+          entries: timelines.get(club.clubNumber) ?? [],
+        }
+      : null,
   }));
+  const invite = {
+    url: registrationUrl(origin),
+    message: registrationInviteMessage({
+      roundName: round.name,
+      roundEndsOn: round.endsOn,
+      origin,
+    }),
+  };
 
   const summary = leaderSummary(visible);
   const status = roundStatus(round, now, timeZone);
@@ -291,7 +313,7 @@ export default async function LeaderPage({
         </p>
       ) : null}
 
-      <ClubReportList items={items} />
+      <ClubReportList items={items} invite={invite} />
 
       <details className="rounded-lg border p-4 text-sm [&_li]:leading-relaxed">
         <summary className="cursor-pointer font-medium">How clubs are counted</summary>
@@ -312,8 +334,13 @@ export default async function LeaderPage({
           </li>
           <li>
             "Remind outstanding officers" emails the club's registered officers who haven't
-            finished, at most once every {CLUB_REMINDER_INTERVAL_DAYS} days per club. The WhatsApp
-            message uses first names only.
+            finished, at most once every {CLUB_REMINDER_INTERVAL_DAYS} days per club. You see who it
+            goes to and the message before it's sent, in your name. The WhatsApp message uses first
+            names only.
+          </li>
+          <li>
+            Notes on a club are seen by admins and the club's Area and Division Directors, never by
+            the club's officers. Use them so you don't both message the same officers.
           </li>
         </ul>
       </details>

@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { ButtonLink } from "@/components/ui/button-link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { areaLabel } from "@/lib/club-sections";
 import { clubsReportHref, loadRoundOverview } from "@/lib/round-overview";
 import {
   CLUB_OFFICER_ROLES,
@@ -63,7 +64,7 @@ function Stat({ label, value, note }: { label: string; value: string; note?: str
 
 /**
  * The admin overview's "Current round" section: clubs at four of seven, clubs at risk, roles
- * trained and the clubs furthest from the goal. Render it inside <Suspense> so the rest of the
+ * trained and the clubs closest to the goal (the quick wins). Render it inside <Suspense> so the rest of the
  * overview doesn't wait for the Toastmasters reports API.
  */
 export async function OverviewCurrentRound() {
@@ -147,26 +148,30 @@ export async function OverviewCurrentRound() {
           </p>
         ) : null}
 
-        {summary.topAtRisk.length > 0 ? (
+        {summary.closestToGoal.length > 0 ? (
           <div className="space-y-2">
-            <h4 className="text-sm font-medium">Furthest from the goal</h4>
+            <h4 className="text-sm font-medium">Closest to the goal</h4>
+            <p className="text-xs text-muted-foreground">
+              The quick wins: clubs a role or two short, with someone on TLI, first.
+            </p>
             <ul className="divide-y rounded-lg border text-sm">
-              {summary.topAtRisk.map((club) => (
-                <li key={club.clubNumber} className="flex items-center justify-between gap-3 p-3">
-                  <Link
-                    href={clubsReportHref(club, round.id)}
-                    className="min-w-0 truncate underline-offset-4 hover:underline"
-                  >
-                    {club.clubName ?? `Club #${club.clubNumber ?? NO_CLUB_LABEL}`}
-                    {club.area ? (
-                      <span className="text-muted-foreground"> · Area {club.area}</span>
-                    ) : null}
-                  </Link>
-                  <span className="shrink-0 tabular-nums text-muted-foreground">
-                    {club.trainedCount}/{CLUB_OFFICER_ROLES.length}, needs {club.needed}
-                  </span>
-                </li>
-              ))}
+              {summary.closestToGoal.map((club) => {
+                const area = areaLabel(club);
+                return (
+                  <li key={club.clubNumber} className="flex items-center justify-between gap-3 p-3">
+                    <Link
+                      href={clubsReportHref(club, round.id)}
+                      className="min-w-0 truncate underline-offset-4 hover:underline"
+                    >
+                      {club.clubName ?? `Club #${club.clubNumber ?? NO_CLUB_LABEL}`}
+                      {area ? <span className="text-muted-foreground"> · {area}</span> : null}
+                    </Link>
+                    <span className="shrink-0 tabular-nums text-muted-foreground">
+                      {club.trainedCount}/{CLUB_OFFICER_ROLES.length}, needs {club.needed}
+                    </span>
+                  </li>
+                );
+              })}
             </ul>
           </div>
         ) : summary.clubs > 0 ? (

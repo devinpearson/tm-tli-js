@@ -13,11 +13,13 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { requireAdmin } from "@/lib/admin";
 import { auth } from "@/lib/auth";
 import { getAppOrigin } from "@/lib/certificates";
+import { loadClubTimelines } from "@/lib/club-notes";
 import {
   CLUB_REMINDER_INTERVAL_DAYS,
   clubReminderActions,
   loadLastClubReminders,
 } from "@/lib/club-reminders";
+import { registrationInviteMessage, registrationUrl } from "@/lib/club-sections";
 import { loadClubStatusReport, summarizeClubStatus } from "@/lib/club-status";
 import { dateKey, filterClubs, filterOptions, roundStatus } from "@/lib/training-rounds";
 
@@ -30,7 +32,8 @@ export default async function AdminClubsPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  if (!(await requireAdmin(await auth()))) redirect("/dashboard");
+  const admin = await requireAdmin(await auth());
+  if (!admin) redirect("/dashboard");
 
   const query = await searchParams;
   const { rounds, round, rows, official, timeZone } = await loadClubStatusReport(
@@ -42,7 +45,7 @@ export default async function AdminClubsPage({
       <h2 className="text-2xl font-semibold tracking-tight">Clubs</h2>
       <p className="mt-1 text-muted-foreground">
         Who to chase for Distinguished Club Program goal 9: at least four of the seven club officers
-        trained in each round. Clubs furthest from four come first.
+        trained in each round. Clubs you can act on now come first.
       </p>
     </div>
   );
@@ -70,7 +73,12 @@ export default async function AdminClubsPage({
     Object.entries(filters).filter(([, value]) => value),
   );
   const now = new Date();
-  const [reminders, origin] = await Promise.all([loadLastClubReminders(round.id), getAppOrigin()]);
+  const clubNumbers = visible.flatMap((club) => (club.clubNumber ? [club.clubNumber] : []));
+  const [reminders, origin, timelines] = await Promise.all([
+    loadLastClubReminders(round.id, clubNumbers),
+    getAppOrigin(),
+    loadClubTimelines(clubNumbers, { id: admin.id, isAdmin: true }, timeZone),
+  ]);
   const items: ClubReportItem[] = visible.map((club) => ({
     club,
     actions: club.clubNumber
@@ -81,9 +89,25 @@ export default async function AdminClubsPage({
           now,
           timeZone,
           origin,
+          viewerId: admin.id,
         })
       : null,
+    notes: club.clubNumber
+      ? {
+          endpoint: "/api/admin/clubs/notes",
+          roundId: round.id,
+          entries: timelines.get(club.clubNumber) ?? [],
+        }
+      : null,
   }));
+  const invite = {
+    url: registrationUrl(origin),
+    message: registrationInviteMessage({
+      roundName: round.name,
+      roundEndsOn: round.endsOn,
+      origin,
+    }),
+  };
   const roundOptions = rounds.map((item) => {
     const status = roundStatus(item, now, timeZone);
     return {
@@ -139,7 +163,12 @@ export default async function AdminClubsPage({
           <li>
             "Remind outstanding officers" emails the club's registered officers who haven't
             finished, except anyone who turned reminder emails off, at most once every{" "}
-            {CLUB_REMINDER_INTERVAL_DAYS} days per club. The WhatsApp message uses first names only.
+            {CLUB_REMINDER_INTERVAL_DAYS} days per club. It shows who it goes to and the message
+            before sending, and it's sent in your name. The WhatsApp message uses first names only.
+          </li>
+          <li>
+            Notes on a club are seen by admins and the club's Area and Division Directors, never by
+            the club's officers. Reminders sent show in the same history.
           </li>
         </ul>
       </details>
@@ -175,7 +204,7 @@ export default async function AdminClubsPage({
       </Card>
       <ClubReportSummary {...summarizeClubStatus(visible)} />
       <OfficialListNotice official={official} />
-      <ClubReportList items={items} />
+      <ClubReportList items={items} invite={invite} />
     </div>
   );
 }

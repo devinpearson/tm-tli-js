@@ -496,6 +496,109 @@ much mobile data they use. /admin/leaders rolls up district leaders' training ag
 CSV. Not yet: in-person credits count for one role; completions from before this change count for
 the main role only.
 
+## Wave 7: second persona walk-through (27 November 2026)
+
+Three new personas used the app in the browser after wave 6, with demo data (Durban Umgeni and
+Durban North in Area D01, a current round, an officer-training course with a video, a reading and
+a quiz, and an Area Director course), and two persona agents described what they'd expect first:
+
+- **Nomsa**, newly elected Club Secretary who also covers Treasurer at a small club, on her phone
+  and prepaid data: registers with both roles, does her course, checks her club.
+- **Rajesh**, Division D Director (21 clubs in 4 areas) with leader access: wants to know where to
+  step in before the round ends, and to coordinate with his Area Directors.
+- **Lerato**, the district's Program Quality Director (admin): round status, district leaders'
+  training, tidying users before the round closes.
+
+What worked well: registering with two roles (the "Also hold another role?" section is clear and
+optional), My club counting one person for both roles (3 of 7), the video size in the course
+outline, the quiz and attestation flow, the leader view's scope and area breakdown, the current
+round on the admin overview, and filtering users by club.
+
+### 7.1 Put the clubs you can act on first (M) — done 27 November 2026
+
+Rajesh's best opportunity (Durban Umgeni: needs 1 more, the President is part-way through) is the
+last of 21 clubs, below 18 clubs with nobody on TLI, each showing seven "Not registered" rows and a
+Remind button that has nobody to email. The admin overview's "Furthest from the goal" is five clubs
+at 0/7 picked alphabetically.
+
+- Lead with "Act now": clubs where someone registered hasn't finished, and clubs 1–2 short.
+- Collapse clubs with nobody on TLI into one compact list ("15 clubs have nobody on TLI yet") with
+  the registration link to share; show their seven roles only on request.
+- Hide or disable Remind where there's nobody to remind.
+- On the overview, show the clubs closest to the goal, and label areas with their division ("D01",
+  not "Area 01": every division has an Area 01).
+
+### 7.2 Reminders that leaders can see and coordinate (M) — done 27 November 2026
+
+- Show a preview before sending: who gets it (names and roles) and the message, sent in the
+  leader's name.
+- After sending, the button should say "Reminded just now by you · again from 30 Nov" and be
+  disabled, instead of staying live with "Reminder sent to 1 officer".
+- A short note per club, visible to the club's leaders and admins ("AD called Tuesday, President
+  away until the 10th"), so Area and Division Directors don't double-message officers.
+
+Built (7.1 and 7.2): the Clubs report and leader view open with "Act now", then "At the goal",
+"Nobody on TLI yet" (one compact list with a registration link and message to share) and "Other
+clubs" (src/lib/club-sections.ts); Remind shows only where someone can be reminded; areas read
+"Area D01"; the overview lists the clubs closest to the goal. Remind opens a preview of who gets
+it and the exact email; afterwards the button reads "Reminded just now by you · again from …".
+Each club has notes for admins and its leaders, shown with past reminders as one history
+(src/lib/club-notes.ts); learners never see them. Not yet: after a reload the history says how
+many officers were reminded, not who.
+
+### 7.3 Make the Toastmasters count trustworthy (S)
+
+"Toastmasters says 3" beside "0/7 on TLI" (and the reverse) has no date and no explanation. Show
+when the Toastmasters data is from ("as of 25 Nov", from the reports API's data freshness) and a
+one-line reason for a difference: trained in person and not credited, trained on TLI after
+Toastmasters' last update, or not yet reported to Toastmasters (link to the reconciliation list
+for admins).
+
+### 7.4 Say what a completion counted for (S)
+
+After finishing, Nomsa sees "Counted as officer training for Round 2". She wants to know it counted
+for both her roles and what it did for the club: "Counted for Club Secretary and Club Treasurer ·
+Durban Umgeni is now 3 of 7, needs 1 more", with a link to My club. The same on the certificate
+list. The course page also shows "Completed on Nov 27, 2026" where the rest of the app writes
+"27 November 2026".
+
+### 7.5 Spend less mobile data (S–M)
+
+The size note ("about 3 MB on mobile data") sits below a YouTube or Vimeo player that has already
+started downloading its own scripts. Show a still with the length and size and load the player only
+when the learner presses play (a click-to-load facade), and give the course page a total ("about
+12 MB of video").
+
+### 7.6 After registering (S)
+
+The "Confirm your email" screen has no "Send it again" (the sign-in screen does) and still offers
+"New here? Create an account" to someone who has just registered. Add the resend and drop the
+create-account link there.
+
+### 7.7 Leaders' own training (M)
+
+- On the leader page, show the leader's own training status and, for a Division Director, their
+  Area Directors' (names, done or not), with the 85% target.
+- A leader's dashboard should show a short division or area summary, and the round banner
+  shouldn't talk about "your club's officer training goal" to someone without a club office.
+- /admin/leaders only counts leaders registered on TLI, so the 85% has the wrong denominator. Add
+  the expected roster (from the reports API if it lists Area and Division Directors, else an
+  uploaded list), and a "Remind leaders who haven't finished" action.
+
+### 7.8 Spot duplicates and stale officers (S–M)
+
+Two accounts ("Zola Khumalo" and "Zola K", both Club President of Durban North) sit side by side in
+the users list with nothing to say they may be one person. Flag likely duplicates (same club and
+role, similar names, member numbers that differ only in formatting) with a link to merge, and flag
+a club where two people hold the same office (usually stale after elections) with a link to fix the
+role.
+
+### 7.9 Small things
+
+- With five bottom-nav items "Certificates" is cut to "Certifi…"; use a shorter label.
+- The course page's estimated time ("4 minutes") differs from the time the admin set (20 minutes)
+  with no hint which one is shown.
+
 ## Suggested order
 
 1. Wave 1 first: 1.1 and 1.3 are the ones that undermine the completion record.
