@@ -3,19 +3,21 @@ import { redirect } from "next/navigation";
 
 import {
   ClubReportFilters,
+  type ClubReportItem,
   ClubReportList,
   ClubReportSummary,
+  OfficialListNotice,
 } from "@/components/admin/club-report";
 import { requireAdmin } from "@/lib/admin";
 import { auth } from "@/lib/auth";
+import { getAppOrigin } from "@/lib/certificates";
 import {
-  dateKey,
-  filterClubs,
-  filterOptions,
-  loadClubReport,
-  roundStatus,
-  summarizeClubs,
-} from "@/lib/training-rounds";
+  CLUB_REMINDER_INTERVAL_DAYS,
+  clubReminderActions,
+  loadLastClubReminders,
+} from "@/lib/club-reminders";
+import { loadClubStatusReport, summarizeClubStatus } from "@/lib/club-status";
+import { dateKey, filterClubs, filterOptions, roundStatus } from "@/lib/training-rounds";
 
 function first(value: string | string[] | undefined): string {
   return (Array.isArray(value) ? value[0] : value)?.trim() ?? "";
@@ -29,14 +31,16 @@ export default async function AdminClubsPage({
   if (!(await requireAdmin(await auth()))) redirect("/dashboard");
 
   const query = await searchParams;
-  const { rounds, round, clubs, timeZone } = await loadClubReport(first(query.round) || null);
+  const { rounds, round, rows, official, timeZone } = await loadClubStatusReport(
+    first(query.round) || null,
+  );
 
   const header = (
     <div>
       <h2 className="text-2xl font-semibold tracking-tight">Clubs</h2>
       <p className="mt-1 text-muted-foreground">
-        Club officers trained per training round, for Distinguished Club Program goal 9: at least
-        four of the seven club officers trained in each round.
+        Who to chase for Distinguished Club Program goal 9: at least four of the seven club officers
+        trained in each round. Clubs furthest from four come first.
       </p>
     </div>
   );
@@ -59,8 +63,22 @@ export default async function AdminClubsPage({
     division: first(query.division),
     area: first(query.area),
   };
-  const visible = filterClubs(clubs, filters);
+  const visible = filterClubs(rows, filters);
   const now = new Date();
+  const [reminders, origin] = await Promise.all([loadLastClubReminders(round.id), getAppOrigin()]);
+  const items: ClubReportItem[] = visible.map((club) => ({
+    club,
+    actions: club.clubNumber
+      ? clubReminderActions({
+          club,
+          round,
+          last: reminders.get(club.clubNumber) ?? null,
+          now,
+          timeZone,
+          origin,
+        })
+      : null,
+  }));
   const roundOptions = rounds.map((item) => {
     const status = roundStatus(item, now, timeZone);
     return {
@@ -93,11 +111,28 @@ export default async function AdminClubsPage({
             District roles (Area Director and up), "Other" and missing roles are listed but don't
             count towards the club's four.
           </li>
+          <li>
+            For roles not trained yet: "In progress" means someone with that club and role on their
+            profile now has started an officer-training course; "Registered, not started" means
+            they're on TLI but haven't started; "Not registered" means nobody with that role at the
+            club is on TLI.
+          </li>
+          <li>
+            "Toastmasters says" is the club's officers-trained count in the official Toastmasters
+            reports for the matching training period. It can differ: it counts training anywhere,
+            and it lags by a day or more.
+          </li>
+          <li>
+            "Remind outstanding officers" emails the club's registered officers who haven't
+            finished, except anyone who turned reminder emails off, at most once every{" "}
+            {CLUB_REMINDER_INTERVAL_DAYS} days per club. The WhatsApp message uses first names only.
+          </li>
         </ul>
       </details>
-      <ClubReportFilters rounds={roundOptions} filters={filters} options={filterOptions(clubs)} />
-      <ClubReportSummary {...summarizeClubs(visible)} />
-      <ClubReportList clubs={visible} />
+      <ClubReportFilters rounds={roundOptions} filters={filters} options={filterOptions(rows)} />
+      <ClubReportSummary {...summarizeClubStatus(visible)} />
+      <OfficialListNotice official={official} />
+      <ClubReportList items={items} />
     </div>
   );
 }

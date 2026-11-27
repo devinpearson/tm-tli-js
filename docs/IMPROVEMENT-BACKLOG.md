@@ -396,7 +396,7 @@ certificate naming the round, the Clubs report's per-role view, and the phone la
 8. **Sharing a certificate**: officers send it to their President on WhatsApp. Add a Share
    button (the phone's share sheet) beside Download PDF.
 
-### 6.2 Area and Division Director views (L)
+### 6.2 Area and Division Director views (L) — done 27 November 2026
 
 Sipho is sent back to his dashboard from /admin/clubs; the only way to see his clubs is full
 admin, which also lets him edit courses, promote users and read the audit log. Give admins a way
@@ -404,7 +404,14 @@ to assign a person as Area or Division Director of a district/division/area (or 
 the Toastmasters leadership data), and give them a read-only view of the Clubs report and
 officer roster for their scope only: no other areas' names, no quiz scores, no admin tools.
 
-### 6.3 Clubs report that shows who to chase (M)
+Built: admins grant leader access (Area, Division or whole district) on the new user page
+(/admin/users/[id]), audited. Leaders get "My area" / "My division" in the learner nav and
+/leader: their clubs only, per-role statuses, an area breakdown for divisions, a CSV without
+member numbers, and the same reminder and WhatsApp actions. Scopes are read from the database on
+every request; whether a club is inside a scope comes from the reports API's listing (else TLI's
+records), never the request (src/lib/leader-scopes.ts).
+
+### 6.3 Clubs report that shows who to chase (M) — done 27 November 2026
 
 - List every club in the scope, including clubs with nobody trained yet (from the reports API's
   club list for the district), not only clubs with a completion.
@@ -412,6 +419,12 @@ officer roster for their scope only: no other areas' names, no quiz scores, no a
   N more" and "at risk" (0–3 of 7) first.
 - A "Remind outstanding officers" action per club: an email to registered officers who haven't
   finished, rate-limited and logged, plus a copyable WhatsApp message.
+
+Built: src/lib/club-status.ts (statuses, at-risk order, CSV, beside Toastmasters' own
+officer-trained count for the round's period) and src/lib/club-reminders.ts (one reminder per
+club every 3 days in the open round, opted-out officers skipped, ClubReminder row and audit
+entry). Not yet: the e2e stub has no /api/district routes, so e2e sees "official list
+unavailable"; the unsubscribe page still speaks of course reminders.
 
 ### 6.4 Club officers see their own club (M)
 

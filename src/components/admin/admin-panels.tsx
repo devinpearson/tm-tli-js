@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
@@ -188,7 +189,11 @@ export function UsersAdmin() {
         {users.map((user) => (
           <Card key={user.id}>
             <CardHeader>
-              <CardTitle className="text-base">{user.name}</CardTitle>
+              <CardTitle className="text-base">
+                <Link href={`/admin/users/${user.id}`} className="hover:underline">
+                  {user.name}
+                </Link>
+              </CardTitle>
               <CardDescription>
                 #{user.memberNumber} · {user.email}
               </CardDescription>
@@ -228,7 +233,11 @@ export function UsersAdmin() {
               <TableRow key={user.id}>
                 <TableCell>
                   <div>
-                    <p className="font-medium">{user.name}</p>
+                    <p className="font-medium">
+                      <Link href={`/admin/users/${user.id}`} className="hover:underline">
+                        {user.name}
+                      </Link>
+                    </p>
                     <p className="text-xs text-muted-foreground">{user.email}</p>
                   </div>
                 </TableCell>

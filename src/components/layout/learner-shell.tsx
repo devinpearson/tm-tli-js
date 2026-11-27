@@ -9,14 +9,25 @@ import { SidebarNav } from "@/components/layout/sidebar-nav";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
 
-export function LearnerShell({ children, title }: { children: React.ReactNode; title?: string }) {
+export type LeaderNav = { label: string; short: string } | null;
+
+export function LearnerShell({
+  children,
+  title,
+  leaderNav = null,
+}: {
+  children: React.ReactNode;
+  title?: string;
+  /** The "My area" / "My division" item, for people with leader access; null hides it. */
+  leaderNav?: LeaderNav;
+}) {
   const pathname = usePathname();
   const { data: session } = useSession();
   const isAdmin = session?.user?.role === "ADMIN";
 
   return (
     <div className="flex min-h-dvh flex-col md:flex-row">
-      <SidebarNav pathname={pathname} isAdmin={isAdmin} />
+      <SidebarNav pathname={pathname} isAdmin={isAdmin} leaderLabel={leaderNav?.label ?? null} />
       <div className="flex min-h-dvh flex-1 flex-col">
         <header className="sticky top-0 z-30 border-b bg-background/95 backdrop-blur">
           <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4">
@@ -39,7 +50,7 @@ export function LearnerShell({ children, title }: { children: React.ReactNode; t
         <div className="pb-24 md:pb-0">
           <SiteFooter />
         </div>
-        <BottomNav />
+        <BottomNav leaderLabel={leaderNav?.short ?? null} />
       </div>
     </div>
   );

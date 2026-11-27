@@ -66,6 +66,8 @@ model User {
   auditEntries    AuditLog[] @relation("AuditActor")
   uploads         Upload[]
   quizAttempts    QuizAttempt[]
+  leaderScopes    LeaderScope[]  @relation("LeaderScopeUser")
+  clubReminders   ClubReminder[]
 }
 
 model Account {
@@ -381,4 +383,49 @@ model QuizAttempt {
 
   @@index([userId, lessonId])
   @@index([lessonId])
+}
+
+enum LeaderLevel {
+  DISTRICT
+  DIVISION
+  AREA
+}
+
+/// A district leader's patch: an Area Director gets an AREA scope (district + division + area), a
+/// Division Director a DIVISION scope (district + division), a district officer a DISTRICT scope.
+/// Assigned by admins. It grants a read-only view of officer training for the clubs inside it,
+/// and sending club reminders, and nothing else (src/lib/leader-scopes.ts).
+model LeaderScope {
+  id          String      @id @default(cuid())
+  userId      String
+  level       LeaderLevel
+  district    String
+  /// Set for DIVISION and AREA scopes, e.g. "D".
+  division    String?
+  /// Set for AREA scopes, e.g. "01".
+  area        String?
+  createdAt   DateTime    @default(now())
+  createdById String?
+
+  user User @relation("LeaderScopeUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([district, division, area])
+}
+
+/// A reminder sent to a club's officers who haven't finished officer training in a round, so
+/// reminders can be rate-limited and shown ("last reminded 3 days ago by …").
+model ClubReminder {
+  id          String   @id @default(cuid())
+  clubNumber  String
+  roundId     String?
+  sentById    String?
+  /// The sender's name at the time, so the entry stays readable without the account.
+  sentByName  String
+  recipients  Int
+  createdAt   DateTime @default(now())
+
+  sentBy User? @relation(fields: [sentById], references: [id], onDelete: SetNull)
+
+  @@index([clubNumber, createdAt])
 }

@@ -4,28 +4,41 @@
  *
  * - `signIn(user)` / `signOut()`: what `auth()` from @/lib/auth returns.
  * - `clubLookup`: what `getClub` from @/lib/clubs answers, instead of calling TM_API_URL.
+ * - `clubList`: what `listClubs` answers; by default the reports API is "unavailable".
  * - `sentEmails`: every email the app sent, instead of printing it.
  */
 import type { Course, Lesson, Prisma, Role, User } from "@prisma/client";
 import type { Session } from "next-auth";
 
-import type { Club } from "@/lib/clubs";
+import {
+  type Club,
+  type ClubListScope,
+  ClubLookupUnavailableError,
+  type ListedClub,
+} from "@/lib/clubs";
 import type { EmailMessage } from "@/lib/email";
 import { prisma } from "@/lib/prisma";
 
 export { prisma };
 
 type ClubLookup = (clubNumber: string) => Promise<Club | null>;
+type ClubList = (scope: ClubListScope) => Promise<ListedClub[] | null>;
+
+const unavailableClubList: ClubList = async () => {
+  throw new ClubLookupUnavailableError("The reports API isn't reachable in tests");
+};
 
 export const testState: {
   session: Session | null;
   clubLookup: ClubLookup;
+  clubList: ClubList;
   sentEmails: EmailMessage[];
   /** Work handed to next/server's after(); awaited after each test. */
   pendingTasks: Promise<unknown>[];
 } = {
   session: null,
   clubLookup: async () => null,
+  clubList: unavailableClubList,
   sentEmails: [],
   pendingTasks: [],
 };
@@ -34,6 +47,7 @@ export const testState: {
 export function resetTestState() {
   testState.session = null;
   testState.clubLookup = async () => null;
+  testState.clubList = unavailableClubList;
   testState.sentEmails = [];
   testState.pendingTasks = [];
 }

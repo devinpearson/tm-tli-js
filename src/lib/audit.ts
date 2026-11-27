@@ -25,6 +25,11 @@ export const AUDIT_ACTIONS = {
   uploadDelete: "upload.delete",
   // Written when someone deletes their own account (src/app/api/account/route.ts).
   accountDelete: "account.delete",
+  // Written when someone reminds a club's officers about training (src/lib/club-reminders.ts).
+  clubReminder: "club.reminder",
+  // Written when an admin grants or removes a leader's scope (src/app/api/admin/users/[id]/leader-scopes).
+  leaderScopeGrant: "leaderScope.grant",
+  leaderScopeRevoke: "leaderScope.revoke",
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
@@ -37,6 +42,9 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   [AUDIT_ACTIONS.uploadCreate]: "File uploaded",
   [AUDIT_ACTIONS.uploadDelete]: "Upload deleted",
   [AUDIT_ACTIONS.accountDelete]: "Account deleted",
+  [AUDIT_ACTIONS.clubReminder]: "Club reminder sent",
+  [AUDIT_ACTIONS.leaderScopeGrant]: "Leader access granted",
+  [AUDIT_ACTIONS.leaderScopeRevoke]: "Leader access removed",
 };
 
 export function auditActionLabel(action: string): string {
@@ -87,6 +95,17 @@ export function roleChangeSummary(input: { user: Person; from: string; to: strin
   const from = ROLE_LABELS[input.from] ?? input.from;
   const to = ROLE_LABELS[input.to] ?? input.to;
   return `Changed ${personLabel(input.user)} from ${from} to ${to}.`;
+}
+
+/** "Gave Ann <ann@…> leader access as Area D01 Director, District 74." */
+export function leaderScopeSummary(input: {
+  user: Person;
+  scopeLabel: string;
+  granted: boolean;
+}): string {
+  return input.granted
+    ? `Gave ${personLabel(input.user)} leader access as ${input.scopeLabel}.`
+    : `Removed ${personLabel(input.user)}'s leader access as ${input.scopeLabel}.`;
 }
 
 export type AuditEntryInput = {

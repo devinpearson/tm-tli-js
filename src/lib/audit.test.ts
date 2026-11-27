@@ -4,6 +4,7 @@ import {
   AUDIT_ACTIONS,
   auditActionLabel,
   auditEntryData,
+  leaderScopeSummary,
   personLabel,
   progressResetSummary,
   roleChangeSummary,
@@ -53,6 +54,20 @@ describe("audit summaries", () => {
     expect(roleChangeSummary({ user: learner, from: "LEARNER", to: "ADMIN" })).toBe(
       "Changed Ana Pillay <ana@example.test> from Learner to Admin.",
     );
+  });
+
+  test("leader scope changes name the person and the scope", () => {
+    expect(
+      leaderScopeSummary({
+        user: learner,
+        scopeLabel: "Area D01 Director, District 74",
+        granted: true,
+      }),
+    ).toBe("Gave Ana Pillay <ana@example.test> leader access as Area D01 Director, District 74.");
+    expect(
+      leaderScopeSummary({ user: learner, scopeLabel: "Division D Director", granted: false }),
+    ).toBe("Removed Ana Pillay <ana@example.test>'s leader access as Division D Director.");
+    expect(auditActionLabel(AUDIT_ACTIONS.leaderScopeGrant)).toBe("Leader access granted");
   });
 
   test("action labels", () => {

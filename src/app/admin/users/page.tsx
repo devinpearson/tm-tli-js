@@ -12,7 +12,8 @@ export default async function AdminUsersPage() {
       <div>
         <h2 className="text-2xl font-semibold tracking-tight">Users</h2>
         <p className="mt-1 text-muted-foreground">
-          Promote district leaders to admin while keeping learner access.
+          Promote district leaders to admin while keeping learner access. Open a person to give them
+          Area or Division Director access to their clubs' officer training.
         </p>
       </div>
       <UsersAdmin />

@@ -1,0 +1,306 @@
+import { describe, expect, test } from "bun:test";
+import {
+  buildClubStatus,
+  type ClubOfficer,
+  clubStatusCsv,
+  districtsToList,
+  MAX_LISTED_DISTRICTS,
+  officialPeriodFor,
+  officialTrainedCount,
+  onlyClubs,
+  outstandingOfficers,
+  summarizeClubStatus,
+} from "./club-status";
+import type { ListedClub } from "./clubs";
+import { CLUB_OFFICER_ROLES, type ReportCompletion } from "./training-rounds";
+
+const round = { endsOn: new Date("2026-08-31T00:00:00Z") };
+
+function completion(overrides: Partial<ReportCompletion> = {}): ReportCompletion {
+  return {
+    userId: "u1",
+    name: "Ann Smith",
+    memberNumber: "100",
+    clubNumber: "1234",
+    clubName: "Speakers Corner",
+    district: "74",
+    division: "A",
+    area: "01",
+    officerRole: "Club President",
+    courseTitle: "Club Officer Essentials",
+    completedAt: new Date("2026-07-10T10:00:00Z"),
+    ...overrides,
+  };
+}
+
+function officer(overrides: Partial<ClubOfficer> = {}): ClubOfficer {
+  return {
+    userId: "o1",
+    name: "Bob Jones",
+    clubNumber: "1234",
+    clubName: "Speakers Corner",
+    district: "74",
+    division: "A",
+    area: "01",
+    officerRole: "Club Secretary",
+    startedOfficerTraining: false,
+    ...overrides,
+  };
+}
+
+function listed(overrides: Partial<ListedClub> = {}): ListedClub {
+  return {
+    clubNumber: "777",
+    clubName: "Quiet Club",
+    district: "74",
+    division: "B",
+    area: "02",
+    status: "Active",
+    officersTrained: { round1: 3, round2: 0 },
+    fiscalYear: "2026-2027",
+    ...overrides,
+  };
+}
+
+function role(row: ReturnType<typeof buildClubStatus>[number], name: string) {
+  const found = row.roles.find((item) => item.role === name);
+  if (!found) throw new Error(`no role ${name}`);
+  return found;
+}
+
+describe("officialPeriodFor", () => {
+  test("rounds ending June to October are period 1 of the year starting that July", () => {
+    expect(officialPeriodFor({ endsOn: new Date("2026-08-31Z") })).toEqual({
+      fiscalYear: "2026-2027",
+      period: 1,
+    });
+    expect(officialPeriodFor({ endsOn: new Date("2026-06-30Z") }).fiscalYear).toBe("2026-2027");
+  });
+
+  test("rounds ending November to May are period 2", () => {
+    expect(officialPeriodFor({ endsOn: new Date("2027-02-28Z") })).toEqual({
+      fiscalYear: "2026-2027",
+      period: 2,
+    });
+    expect(officialPeriodFor({ endsOn: new Date("2026-12-31Z") })).toEqual({
+      fiscalYear: "2026-2027",
+      period: 2,
+    });
+  });
+
+  test("the official count is for the matching period and year only", () => {
+    const club = listed({ officersTrained: { round1: 5, round2: 2 } });
+    expect(officialTrainedCount(club, round)).toBe(5);
+    expect(officialTrainedCount(club, { endsOn: new Date("2027-02-28Z") })).toBe(2);
+    expect(officialTrainedCount(club, { endsOn: new Date("2027-08-31Z") })).toBeNull();
+  });
+});
+
+describe("buildClubStatus", () => {
+  test("gives each role trained, in progress, registered or not registered", () => {
+    const [row] = buildClubStatus({
+      completions: [completion()],
+      officers: [
+        officer({ userId: "o1", officerRole: "Club Secretary" }),
+        officer({
+          userId: "o2",
+          name: "Cy",
+          officerRole: "Club Treasurer",
+          startedOfficerTraining: true,
+        }),
+        // Trained this round, so never outstanding.
+        officer({ userId: "u1", name: "Ann Smith", officerRole: "Club President" }),
+      ],
+      round,
+    });
+    expect(role(row, "Club President").status).toBe("trained");
+    expect(role(row, "Club President").outstanding).toEqual([]);
+    expect(role(row, "Club Treasurer").status).toBe("in_progress");
+    expect(role(row, "Club Secretary").status).toBe("registered");
+    expect(role(row, "Sergeant at Arms").status).toBe("not_registered");
+    expect(row.trainedCount).toBe(1);
+    expect(row.needed).toBe(3);
+    expect(row.meetsGoal).toBe(false);
+    expect(outstandingOfficers(row).map((person) => [person.name, person.status])).toEqual([
+      ["Bob Jones", "registered"],
+      ["Cy", "in_progress"],
+    ]);
+  });
+
+  test("in progress wins over registered when two people hold a role", () => {
+    const [row] = buildClubStatus({
+      completions: [],
+      officers: [
+        officer({ userId: "a", name: "A" }),
+        officer({ userId: "b", name: "B", startedOfficerTraining: true }),
+      ],
+      round,
+    });
+    const secretary = role(row, "Club Secretary");
+    expect(secretary.status).toBe("in_progress");
+    expect(secretary.outstanding.map((person) => person.name)).toEqual(["B", "A"]);
+  });
+
+  test("ignores profiles without a club or with a district role", () => {
+    const rows = buildClubStatus({
+      completions: [],
+      officers: [
+        officer({ clubNumber: null }),
+        officer({ userId: "x", officerRole: "Area Director" }),
+        officer({ userId: "y", officerRole: null }),
+      ],
+      round,
+    });
+    expect(rows).toEqual([]);
+  });
+
+  test("includes listed clubs with nobody on TLI, with Toastmasters' count", () => {
+    const rows = buildClubStatus({
+      completions: [],
+      officers: [officer()],
+      listedClubs: [listed(), listed({ clubNumber: "00001234", clubName: "Speakers Corner TM" })],
+      round,
+    });
+    expect(rows.map((row) => row.clubNumber)).toEqual(["777", "1234"]);
+    const quiet = rows[0];
+    expect(quiet.listed).toBe(true);
+    expect(quiet.trainedCount).toBe(0);
+    expect(quiet.needed).toBe(4);
+    expect(quiet.officialTrained).toBe(3);
+    expect(quiet.roles.every((item) => item.status === "not_registered")).toBe(true);
+    // The listing's details win over the profile's.
+    expect(rows[1].clubName).toBe("Speakers Corner TM");
+  });
+
+  test("puts the clubs furthest from four first, then by name, the no-club bucket last", () => {
+    const four = ["Club President", "Club Secretary", "Club Treasurer", "Sergeant at Arms"];
+    const rows = buildClubStatus({
+      completions: [
+        ...four.map((officerRole, index) =>
+          completion({ userId: `g${index}`, clubNumber: "1", clubName: "Goal Club", officerRole }),
+        ),
+        completion({ userId: "h", clubNumber: "2", clubName: "Half Club" }),
+        completion({ userId: "n", clubNumber: null, clubName: null }),
+      ],
+      officers: [],
+      listedClubs: [
+        listed({ clubNumber: "3", clubName: "Zulu Club" }),
+        listed({ clubNumber: "4", clubName: "Alpha Club" }),
+      ],
+      round,
+    });
+    expect(rows.map((row) => row.clubName)).toEqual([
+      "Alpha Club",
+      "Zulu Club",
+      "Half Club",
+      "Goal Club",
+      null,
+    ]);
+    expect(rows[3].meetsGoal).toBe(true);
+    expect(rows[3].needed).toBe(0);
+    expect(rows[4].clubNumber).toBeNull();
+    expect(rows[4].needed).toBe(0);
+  });
+
+  test("matches club numbers with and without leading zeros", () => {
+    const rows = buildClubStatus({
+      completions: [completion({ clubNumber: "001234" })],
+      officers: [officer()],
+      round,
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].clubNumber).toBe("1234");
+  });
+
+  test("onlyClubs keeps the given clubs", () => {
+    const rows = buildClubStatus({
+      completions: [],
+      officers: [],
+      listedClubs: [listed({ clubNumber: "1" }), listed({ clubNumber: "2" })],
+      round,
+    });
+    expect(onlyClubs(rows, ["0002"]).map((row) => row.clubNumber)).toEqual(["2"]);
+  });
+
+  test("summary counts clubs at risk and with nobody trained", () => {
+    const rows = buildClubStatus({
+      completions: [completion(), completion({ userId: "n", clubNumber: null })],
+      officers: [officer()],
+      listedClubs: [listed()],
+      round,
+    });
+    expect(summarizeClubStatus(rows)).toEqual({
+      clubs: 2,
+      clubsMeetingGoal: 0,
+      clubsAtRisk: 2,
+      clubsWithNoneTrained: 1,
+      officersOutstanding: 1,
+    });
+  });
+});
+
+describe("districtsToList", () => {
+  test("uses the filter's district, else every district TLI knows", () => {
+    expect(districtsToList({ district: " 74 " }, [], [])).toEqual(["74"]);
+    expect(
+      districtsToList(
+        {},
+        [{ district: "9" }, { district: null }],
+        [{ district: "74" }, { district: "9" }],
+      ),
+    ).toEqual(["9", "74"]);
+    const many = Array.from({ length: 9 }, (_, index) => ({ district: String(index + 1) }));
+    expect(districtsToList(undefined, many, [])).toHaveLength(MAX_LISTED_DISTRICTS);
+  });
+});
+
+describe("clubStatusCsv", () => {
+  test("keeps the old columns and adds status, needs and Toastmasters' count", () => {
+    const rows = buildClubStatus({
+      completions: [
+        completion({ name: "=Ann" }),
+        completion({ userId: "u2", name: "Bob", officerRole: "Area Director" }),
+      ],
+      officers: [officer({ name: "Cy Sec", startedOfficerTraining: true })],
+      listedClubs: [listed({ clubNumber: "1234", officersTrained: { round1: 2, round2: null } })],
+      round,
+    });
+    const [header, row] = clubStatusCsv(rows, "Round 1").split("\r\n");
+    const columns = header.split(",");
+    expect(columns.slice(0, 9)).toEqual([
+      '"Round"',
+      '"Club number"',
+      '"Club name"',
+      '"District"',
+      '"Division"',
+      '"Area"',
+      '"Roles trained"',
+      '"Meets goal"',
+      '"Club President"',
+    ]);
+    expect(columns).toHaveLength(9 + CLUB_OFFICER_ROLES.length + 4 + CLUB_OFFICER_ROLES.length);
+    expect(header).toContain('"Club Secretary status"');
+    expect(header).toContain('"Toastmasters count"');
+    expect(row).toContain('"1/7"');
+    expect(row).toContain('"No"');
+    expect(row).toContain('"\'=Ann #100"');
+    expect(row).toContain('"Bob #100 (Area Director)"');
+    expect(row).toContain('"3"');
+    expect(row).toContain('"2"');
+    expect(row).toContain('"In progress"');
+    expect(row).toContain('"Not registered"');
+    expect(row).toContain('"Cy Sec (Club Secretary, in progress)"');
+  });
+
+  test("can leave member numbers out", () => {
+    const rows = buildClubStatus({
+      completions: [completion(), completion({ userId: "u2", name: "Bob", officerRole: "Other" })],
+      officers: [],
+      round,
+    });
+    const csv = clubStatusCsv(rows, "Round 1", { memberNumbers: false });
+    expect(csv).toContain('"Ann Smith"');
+    expect(csv).toContain('"Bob (Other)"');
+    expect(csv).not.toContain("#100");
+  });
+});

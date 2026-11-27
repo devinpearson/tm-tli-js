@@ -20,6 +20,9 @@ export const DEFAULT_TM_API_URL = "https://tm-api.devinpearson.me";
 /** How long one upstream request may take before the API counts as unavailable. */
 export const CLUB_LOOKUP_TIMEOUT_MS = 4000;
 
+/** The same for a district, division or area club list. */
+export const CLUB_LIST_TIMEOUT_MS = 8000;
+
 /** How long answers (clubs and "no such club", not errors) are remembered. */
 export const CLUB_CACHE_TTL_MS = 5 * 60 * 1000;
 
@@ -159,6 +162,143 @@ export function parseClubResponse(json: unknown): Club | null {
   return toClub(info, parsed.data.data?.status?.status ?? null);
 }
 
+// --- Club lists (district, division, area) ---------------------------------------------------
+
+/** Where to list clubs: a district, one of its divisions, or one area of a division. */
+export type ClubListScope = { district: string; division?: string | null; area?: string | null };
+
+/** A club from a district, division or area listing, with Toastmasters' own training counts. */
+export type ListedClub = Club & {
+  /**
+   * Officers trained as Toastmasters records it (club performance report), for each of the two
+   * training periods of `fiscalYear`. Null when the listing didn't say.
+   */
+  officersTrained: { round1: number | null; round2: number | null };
+  /** The Toastmasters year the counts are for, e.g. "2026-2027"; null when not given. */
+  fiscalYear: string | null;
+};
+
+const looseCount = z
+  .union([z.number(), z.string()])
+  .nullish()
+  .transform((value) => {
+    if (value === null || value === undefined || value === "") return null;
+    const count = Number(value);
+    return Number.isFinite(count) && count >= 0 ? Math.trunc(count) : null;
+  });
+
+const listedClubSchema = z.object({
+  club_number: z.union([z.string(), z.number()]).transform(String),
+  club_name: z.string(),
+  club_status: looseText,
+  off_trained_round_1: looseCount,
+  off_trained_round_2: looseCount,
+});
+
+const listAreaSchema = z.object({ area: looseText, clubs: z.array(z.unknown()).nullish() });
+const listDivisionSchema = z.object({
+  division: looseText,
+  areas: z.array(z.unknown()).nullish(),
+});
+
+const listResponseSchema = z.object({
+  success: z.literal(true),
+  fiscal_year: looseText,
+  data: z
+    .object({
+      fiscal_year: looseText,
+      divisions: z.array(z.unknown()).nullish(),
+      areas: z.array(z.unknown()).nullish(),
+      clubs: z.array(z.unknown()).nullish(),
+    })
+    .nullish(),
+});
+
+/**
+ * The clubs in a GET /api/district/{d} (data.divisions[].areas[].clubs[]), /division/{div}
+ * (data.areas[].clubs[]) or /area/{div}/{area} (data.clubs[]) response. Division and area come
+ * from where a club sits in the listing (the club entries themselves often leave them null).
+ * Malformed entries are skipped; a response that isn't a listing at all throws.
+ */
+export function parseClubListResponse(json: unknown, scope: ClubListScope): ListedClub[] {
+  const parsed = listResponseSchema.safeParse(json);
+  if (!parsed.success || !parsed.data.data) {
+    throw new ClubLookupUnavailableError("Unexpected club list response");
+  }
+  const data = parsed.data.data;
+  const fiscalYear = parsed.data.fiscal_year ?? data.fiscal_year ?? null;
+  const district = scope.district.trim();
+  const clubs: ListedClub[] = [];
+  const seen = new Set<string>();
+
+  function addClubs(
+    entries: unknown[] | null | undefined,
+    division: string | null,
+    area: string | null,
+  ) {
+    for (const entry of entries ?? []) {
+      const item = listedClubSchema.safeParse(entry);
+      if (!item.success) continue;
+      const clubNumber = canonicalClubNumber(item.data.club_number);
+      const clubName = item.data.club_name.trim();
+      if (!clubNumber || !clubName || seen.has(clubNumber)) continue;
+      seen.add(clubNumber);
+      clubs.push({
+        clubNumber,
+        clubName,
+        district,
+        division,
+        area,
+        status: item.data.club_status,
+        officersTrained: {
+          round1: item.data.off_trained_round_1,
+          round2: item.data.off_trained_round_2,
+        },
+        fiscalYear,
+      });
+    }
+  }
+
+  function addAreas(entries: unknown[] | null | undefined, division: string | null) {
+    for (const entry of entries ?? []) {
+      const area = listAreaSchema.safeParse(entry);
+      if (area.success) addClubs(area.data.clubs, division, area.data.area);
+    }
+  }
+
+  if (data.divisions) {
+    for (const entry of data.divisions) {
+      const division = listDivisionSchema.safeParse(entry);
+      if (division.success) addAreas(division.data.areas, division.data.division);
+    }
+  } else if (data.areas) {
+    addAreas(data.areas, scope.division?.trim() || null);
+  } else if (data.clubs) {
+    addClubs(data.clubs, scope.division?.trim() || null, scope.area?.trim() || null);
+  } else {
+    throw new ClubLookupUnavailableError("Club list response has no clubs");
+  }
+  return clubs;
+}
+
+/** The reports API path that lists a scope's clubs, or null when the scope isn't usable. */
+export function clubListPath(scope: ClubListScope): string | null {
+  const segment = (value: string | null | undefined) => {
+    const trimmed = value?.trim() ?? "";
+    return /^[A-Za-z0-9]{1,10}$/.test(trimmed) ? encodeURIComponent(trimmed) : null;
+  };
+  const district = segment(scope.district);
+  if (!district) return null;
+  const hasDivision = Boolean(scope.division?.trim());
+  const hasArea = Boolean(scope.area?.trim());
+  if (!hasDivision) return hasArea ? null : `/api/district/${district}`;
+  const division = segment(scope.division);
+  if (!division) return null;
+  if (!hasArea) return `/api/district/${district}/division/${division}`;
+  const area = segment(scope.area);
+  return area ? `/api/district/${district}/area/${division}/${area}` : null;
+}
+
 // --- Client ---------------------------------------------------------------------------------
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
@@ -167,6 +307,8 @@ export type ClubsClientOptions = {
   baseUrl?: string;
   fetch?: FetchLike;
   timeoutMs?: number;
+  /** For club lists, which are larger (a district is a few hundred kB). */
+  listTimeoutMs?: number;
   cacheTtlMs?: number;
   maxCacheEntries?: number;
   /** Milliseconds; injectable so cache expiry can be tested without timers. */
@@ -178,12 +320,18 @@ export type ClubsClient = {
   searchClubs(query: string): Promise<Club[]>;
   /** The club with this number, or null when there's none. Throws when unavailable. */
   getClub(clubNumber: string): Promise<Club | null>;
+  /**
+   * Every club in a district, division or area, or null when the API has no such place (or the
+   * scope isn't a valid one). Throws ClubLookupUnavailableError when the API can't be reached.
+   */
+  listClubs(scope: ClubListScope): Promise<ListedClub[] | null>;
 };
 
 export function createClubsClient(options: ClubsClientOptions = {}): ClubsClient {
   const baseUrl = (options.baseUrl ?? DEFAULT_TM_API_URL).replace(/\/+$/, "");
   const doFetch: FetchLike = options.fetch ?? ((input, init) => fetch(input, init));
   const timeoutMs = options.timeoutMs ?? CLUB_LOOKUP_TIMEOUT_MS;
+  const listTimeoutMs = options.listTimeoutMs ?? CLUB_LIST_TIMEOUT_MS;
   const ttl = options.cacheTtlMs ?? CLUB_CACHE_TTL_MS;
   const maxEntries = options.maxCacheEntries ?? CLUB_CACHE_MAX_ENTRIES;
   const now = options.now ?? Date.now;
@@ -204,13 +352,13 @@ export function createClubsClient(options: ClubsClientOptions = {}): ClubsClient
   }
 
   /** The parsed JSON body, null for a 404, or ClubLookupUnavailableError. */
-  async function getJson(path: string): Promise<unknown | null> {
+  async function getJson(path: string, timeout = timeoutMs): Promise<unknown | null> {
     let response: Response;
     try {
       response = await doFetch(`${baseUrl}${path}`, {
         headers: { Accept: "application/json" },
         cache: "no-store",
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: AbortSignal.timeout(timeout),
       });
     } catch (error) {
       throw new ClubLookupUnavailableError("Club lookup failed", { cause: error });
@@ -250,7 +398,16 @@ export function createClubsClient(options: ClubsClientOptions = {}): ClubsClient
     });
   }
 
-  return { searchClubs, getClub };
+  async function listClubs(scope: ClubListScope): Promise<ListedClub[] | null> {
+    const path = clubListPath(scope);
+    if (!path) return null;
+    return cached(`list:${path.toLowerCase()}`, async () => {
+      const json = await getJson(path, listTimeoutMs);
+      return json === null ? null : parseClubListResponse(json, scope);
+    });
+  }
+
+  return { searchClubs, getClub, listClubs };
 }
 
 let defaultClient: ClubsClient | null = null;
@@ -270,6 +427,11 @@ export function searchClubs(query: string): Promise<Club[]> {
 /** Looks a club up in the configured reports API (TM_API_URL). */
 export function getClub(clubNumber: string): Promise<Club | null> {
   return client().getClub(clubNumber);
+}
+
+/** Lists a district's, division's or area's clubs from the configured reports API. */
+export function listClubs(scope: ClubListScope): Promise<ListedClub[] | null> {
+  return client().listClubs(scope);
 }
 
 // --- Saving a chosen club -------------------------------------------------------------------

@@ -1,0 +1,321 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { redirect } from "next/navigation";
+
+import { type ClubReportItem, ClubReportList } from "@/components/admin/club-report";
+import { ExternalButtonLink } from "@/components/ui/button-link";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { auth } from "@/lib/auth";
+import { getAppOrigin } from "@/lib/certificates";
+import {
+  CLUB_REMINDER_INTERVAL_DAYS,
+  clubReminderActions,
+  loadLastClubReminders,
+} from "@/lib/club-reminders";
+import { leaderSummary, loadLeaderView, scopeLabel } from "@/lib/leader-scopes";
+import {
+  formatRoundDate,
+  OFFICERS_TRAINED_GOAL,
+  roundEndsLabel,
+  roundStatus,
+} from "@/lib/training-rounds";
+
+export const metadata: Metadata = {
+  title: "Leadership | TLI Training",
+};
+
+const LEADER_REMINDER_ENDPOINT = "/api/leader/clubs/reminders";
+
+const SELECT_CLASS =
+  "min-h-11 w-full rounded-lg border border-input bg-transparent px-2.5 text-base md:text-sm";
+
+function first(value: string | string[] | undefined): string {
+  return (Array.isArray(value) ? value[0] : value)?.trim() ?? "";
+}
+
+/**
+ * The read-only view for Area and Division Directors (LeaderScope, assigned by an admin): officer
+ * training for the clubs in their scope only, with each club's reminder and WhatsApp actions.
+ * Scopes are read from the database on every request.
+ */
+export default async function LeaderPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const session = await auth();
+  const userId = session?.user?.id;
+  if (!userId) redirect("/login");
+
+  const query = await searchParams;
+  const view = await loadLeaderView(userId, {
+    roundId: first(query.round),
+    area: first(query.area),
+  });
+
+  if (!view) {
+    return (
+      <div className="space-y-6">
+        <h2 className="text-2xl font-semibold tracking-tight">Leadership</h2>
+        <Card>
+          <CardHeader>
+            <CardTitle>This page is for Area and Division Directors</CardTitle>
+            <CardDescription>
+              If you're an Area or Division Director, ask a district admin to give you leader access
+              for your area or division. You'll then see your clubs' officer training here.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Link href="/dashboard" className="text-sm font-medium text-primary">
+              Back to your dashboard
+            </Link>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  const title = view.scopes.map(scopeLabel).join(" · ");
+  const header = (
+    <div>
+      <h2 className="text-2xl font-semibold tracking-tight">{title}</h2>
+      <p className="mt-1 text-muted-foreground">
+        Officer training for your clubs: Distinguished Club Program goal 9 needs at least{" "}
+        {OFFICERS_TRAINED_GOAL} of the 7 club officers trained in each round. Clubs furthest from{" "}
+        {OFFICERS_TRAINED_GOAL} come first.
+      </p>
+    </div>
+  );
+
+  if (!view.round) {
+    return (
+      <div className="space-y-6">
+        {header}
+        <p className="text-sm text-muted-foreground">
+          The district hasn't set up a training round yet. Check back once it has.
+        </p>
+      </div>
+    );
+  }
+
+  const { round, timeZone, rows, visible, areas, areaFilter, official } = view;
+  const now = new Date();
+  const clubNumbers = rows.flatMap((row) => (row.clubNumber ? [row.clubNumber] : []));
+  const [reminders, origin] = await Promise.all([
+    loadLastClubReminders(round.id, clubNumbers),
+    getAppOrigin(),
+  ]);
+  const items: ClubReportItem[] = visible.map((club) => ({
+    club,
+    actions: club.clubNumber
+      ? clubReminderActions({
+          club,
+          round,
+          last: reminders.get(club.clubNumber) ?? null,
+          now,
+          timeZone,
+          origin,
+          endpoint: LEADER_REMINDER_ENDPOINT,
+        })
+      : null,
+  }));
+
+  const summary = leaderSummary(visible);
+  const status = roundStatus(round, now, timeZone);
+  const showAreas = areas.length > 1 || view.scopes.some((scope) => scope.level !== "AREA");
+  const csvParams = new URLSearchParams({
+    round: round.id,
+    ...(areaFilter ? { area: areaFilter } : {}),
+  });
+  const tiles = [
+    {
+      label: `Clubs at ${OFFICERS_TRAINED_GOAL} or more`,
+      value: `${summary.clubsMeetingGoal} of ${summary.clubs}`,
+      note: `${OFFICERS_TRAINED_GOAL} or more of the 7 club officer roles trained this round.`,
+    },
+    {
+      label: "Officer roles trained",
+      value: String(summary.officersTrained),
+      note: "Across these clubs this round, on TLI.",
+    },
+    {
+      label: "Clubs needing help",
+      value: String(summary.clubsNeedingHelp),
+      note: `Fewer than ${OFFICERS_TRAINED_GOAL} roles trained so far.`,
+    },
+  ];
+
+  return (
+    <div className="space-y-6">
+      {header}
+
+      <Card>
+        <CardHeader>
+          <CardTitle>
+            {round.name}
+            {status === "current" ? "" : status === "past" ? " (finished)" : " (not started)"}
+          </CardTitle>
+          <CardDescription>
+            {status === "current"
+              ? roundEndsLabel(round, now, timeZone)
+              : `${formatRoundDate(round.startsOn)} to ${formatRoundDate(round.endsOn)}`}
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form method="get" className="grid gap-4 md:grid-cols-3">
+            <div className="space-y-2">
+              <label htmlFor="leader-round" className="text-sm font-medium">
+                Round
+              </label>
+              <select
+                id="leader-round"
+                name="round"
+                defaultValue={round.id}
+                className={SELECT_CLASS}
+              >
+                {view.rounds.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {roundStatus(item, now, timeZone) === "current"
+                      ? `${item.name} (current)`
+                      : item.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {areas.length > 1 ? (
+              <div className="space-y-2">
+                <label htmlFor="leader-area" className="text-sm font-medium">
+                  Area
+                </label>
+                <select
+                  id="leader-area"
+                  name="area"
+                  defaultValue={areaFilter}
+                  className={SELECT_CLASS}
+                >
+                  <option value="">All my areas</option>
+                  {areas.map((item) => (
+                    <option key={item.key} value={item.key}>
+                      Area {item.key}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
+            <div className="flex flex-col gap-2 md:col-span-3 md:flex-row">
+              <button
+                type="submit"
+                className="inline-flex min-h-11 items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/80"
+              >
+                Show
+              </button>
+              <ExternalButtonLink
+                href={`/api/leader/clubs?${csvParams.toString()}`}
+                variant="outline"
+                className="w-full md:w-auto"
+              >
+                Export CSV
+              </ExternalButtonLink>
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+
+      <div className="grid gap-3 sm:grid-cols-3">
+        {tiles.map((tile) => (
+          <Card key={tile.label}>
+            <CardHeader>
+              <CardDescription>{tile.label}</CardDescription>
+              <CardTitle className="text-3xl tabular-nums">{tile.value}</CardTitle>
+            </CardHeader>
+            <CardContent className="text-xs text-muted-foreground">{tile.note}</CardContent>
+          </Card>
+        ))}
+      </div>
+
+      {showAreas && areas.length > 0 ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>
+              <h3>By area</h3>
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <Table>
+              <caption className="sr-only">Clubs and clubs at the goal in each area</caption>
+              <TableHeader>
+                <TableRow>
+                  <TableHead scope="col">Area</TableHead>
+                  <TableHead scope="col">Clubs</TableHead>
+                  <TableHead scope="col">At {OFFICERS_TRAINED_GOAL}+</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {areas.map((item) => {
+                  const params = new URLSearchParams({ round: round.id, area: item.key });
+                  return (
+                    <TableRow key={item.key}>
+                      <TableHead scope="row" className="font-normal">
+                        <Link
+                          href={`/leader?${params.toString()}`}
+                          className="font-medium text-primary"
+                          aria-current={areaFilter === item.key ? "true" : undefined}
+                        >
+                          Area {item.key}
+                        </Link>
+                      </TableHead>
+                      <TableCell className="tabular-nums">{item.clubs}</TableCell>
+                      <TableCell className="tabular-nums">{item.clubsMeetingGoal}</TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {official.state === "unavailable" ? (
+        <p role="status" className="rounded-lg border border-dashed p-3 text-sm">
+          The official Toastmasters club list is unavailable right now, so only clubs with
+          registered officers or completions are listed and Toastmasters' own counts are missing.
+          Try again later.
+        </p>
+      ) : null}
+
+      <ClubReportList items={items} />
+
+      <details className="rounded-lg border p-4 text-sm [&_li]:leading-relaxed">
+        <summary className="cursor-pointer font-medium">How clubs are counted</summary>
+        <ul className="mt-3 list-disc space-y-1 pl-5 text-muted-foreground">
+          <li>
+            A role is trained when someone in that role at the club finished officer training on TLI
+            during the round.
+          </li>
+          <li>
+            "In progress" means someone with that club and role on their profile has started;
+            "Registered, not started" that they're on TLI but haven't started; "Not registered" that
+            nobody with that role at the club is on TLI yet.
+          </li>
+          <li>
+            "Toastmasters says" is the club's officers-trained count in the official Toastmasters
+            reports. It counts training anywhere and lags by a day or more.
+          </li>
+          <li>
+            "Remind outstanding officers" emails the club's registered officers who haven't
+            finished, at most once every {CLUB_REMINDER_INTERVAL_DAYS} days per club. The WhatsApp
+            message uses first names only.
+          </li>
+        </ul>
+      </details>
+    </div>
+  );
+}

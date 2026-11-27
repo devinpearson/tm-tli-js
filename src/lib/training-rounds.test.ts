@@ -5,7 +5,6 @@ import {
   CLUB_OFFICER_ROLES,
   canRetake,
   clubOfficerRole,
-  clubReportCsv,
   csvCell,
   currentRound,
   daysLeftInRound,
@@ -20,7 +19,6 @@ import {
   roundEndsLabel,
   roundForCompletion,
   roundStatus,
-  summarizeClubs,
   validateRound,
 } from "./training-rounds";
 
@@ -303,10 +301,6 @@ describe("filters and summary", () => {
       areas: ["A1", "B3"],
     });
   });
-
-  test("summary leaves out the no-club bucket", () => {
-    expect(summarizeClubs(report)).toEqual({ clubsWithTraining: 2, clubsMeetingGoal: 1 });
-  });
 });
 
 describe("CSV", () => {
@@ -319,20 +313,6 @@ describe("CSV", () => {
     expect(csvCell("@SUM")).toBe('"\'@SUM"');
     expect(csvCell(null)).toBe('""');
     expect(csvCell(4)).toBe('"4"');
-  });
-
-  test("one row per club with names by role", () => {
-    const report = buildClubReport([
-      completion({ name: "=Ann" }),
-      completion({ userId: "u2", name: "Bob", officerRole: "Area Director" }),
-    ]);
-    const [header, row] = clubReportCsv(report, "Round 1").split("\r\n");
-    expect(header).toContain('"Club President"');
-    expect(header.split(",")).toHaveLength(9 + CLUB_OFFICER_ROLES.length);
-    expect(row).toContain('"1/7"');
-    expect(row).toContain('"No"');
-    expect(row).toContain('"\'=Ann #100"');
-    expect(row).toContain('"Bob #100 (Area Director)"');
   });
 });
 

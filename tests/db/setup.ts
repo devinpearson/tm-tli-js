@@ -24,6 +24,7 @@ mock.module("@/lib/auth", () => ({
 mock.module("@/lib/clubs", () => ({
   ...realClubs,
   getClub: (clubNumber: string) => testState.clubLookup(clubNumber),
+  listClubs: (scope: realClubs.ClubListScope) => testState.clubList(scope),
 }));
 
 mock.module("@/lib/email", () => ({

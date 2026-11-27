@@ -2,17 +2,21 @@ import { NextResponse } from "next/server";
 
 import { requireAdmin } from "@/lib/admin";
 import { auth } from "@/lib/auth";
+import { clubStatusCsv, loadClubStatusReport, summarizeClubStatus } from "@/lib/club-status";
 import { CSV_BOM, CSV_LINE_END, csvFilename } from "@/lib/csv";
-import { clubReportCsv, filterClubs, loadClubReport, summarizeClubs } from "@/lib/training-rounds";
+import { filterClubs } from "@/lib/training-rounds";
 
-/** The Clubs report as JSON, or as CSV with `format=csv`. Filters: round, district, division, area. */
+/**
+ * The Clubs report as JSON, or as CSV with `format=csv`: every club with a status per officer
+ * role, at-risk clubs first. Filters: round, district, division, area.
+ */
 export async function GET(request: Request) {
   if (!(await requireAdmin(await auth()))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   const { searchParams } = new URL(request.url);
-  const { round, clubs } = await loadClubReport(searchParams.get("round"));
+  const { round, rows: allRows, official } = await loadClubStatusReport(searchParams.get("round"));
   if (!round) {
     return NextResponse.json(
       { error: "No training rounds yet. Add one under Training rounds." },
@@ -20,7 +24,7 @@ export async function GET(request: Request) {
     );
   }
 
-  const rows = filterClubs(clubs, {
+  const rows = filterClubs(allRows, {
     district: searchParams.get("district") ?? undefined,
     division: searchParams.get("division") ?? undefined,
     area: searchParams.get("area") ?? undefined,
@@ -28,7 +32,7 @@ export async function GET(request: Request) {
 
   if (searchParams.get("format") === "csv") {
     const filename = csvFilename("tli-clubs", round.name);
-    return new NextResponse(`${CSV_BOM}${clubReportCsv(rows, round.name)}${CSV_LINE_END}`, {
+    return new NextResponse(`${CSV_BOM}${clubStatusCsv(rows, round.name)}${CSV_LINE_END}`, {
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
         "Content-Disposition": `attachment; filename="${filename}"`,
@@ -38,7 +42,8 @@ export async function GET(request: Request) {
 
   return NextResponse.json({
     round: { id: round.id, name: round.name, startsOn: round.startsOn, endsOn: round.endsOn },
-    summary: summarizeClubs(rows),
+    summary: summarizeClubStatus(rows),
+    official,
     clubs: rows,
   });
 }

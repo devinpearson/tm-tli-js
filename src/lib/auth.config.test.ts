@@ -83,6 +83,13 @@ describe("authorized", () => {
     expect(authorize("/courses", "LEARNER")).toBe(true);
   });
 
+  test("the leader view and its API need a session, not admin (they check leader access)", async () => {
+    expect(redirectPath(authorize("/leader"))).toBe("/login?callbackUrl=%2Fleader");
+    expect((await jsonError(authorize("/api/leader/clubs/reminders")))?.status).toBe(401);
+    expect(authorize("/leader", "LEARNER")).toBe(true);
+    expect(authorize("/api/leader/clubs", "LEARNER")).toBe(true);
+  });
+
   test("admins can open admin pages", () => {
     expect(authorize("/admin/courses", "ADMIN")).toBe(true);
   });

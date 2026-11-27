@@ -1,4 +1,4 @@
-import { Award, BookOpen, Home, Shield, User } from "lucide-react";
+import { Award, BookOpen, Home, Shield, User, Users } from "lucide-react";
 import Link from "next/link";
 
 import { cn } from "@/lib/utils";
@@ -10,7 +10,23 @@ const learnerLinks = [
   { href: "/profile", label: "Profile", icon: User },
 ];
 
-export function SidebarNav({ pathname, isAdmin }: { pathname: string; isAdmin: boolean }) {
+export function SidebarNav({
+  pathname,
+  isAdmin,
+  leaderLabel = null,
+}: {
+  pathname: string;
+  isAdmin: boolean;
+  /** "My area", "My division" or "Leadership" for people with leader access, else null. */
+  leaderLabel?: string | null;
+}) {
+  const links = leaderLabel
+    ? [
+        ...learnerLinks.slice(0, 3),
+        { href: "/leader", label: leaderLabel, icon: Users },
+        learnerLinks[3],
+      ]
+    : learnerLinks;
   return (
     <nav className="hidden md:flex md:w-64 md:flex-col md:border-r md:bg-muted/30 md:px-4 md:py-6">
       <div className="mb-8 px-2">
@@ -18,7 +34,7 @@ export function SidebarNav({ pathname, isAdmin }: { pathname: string; isAdmin: b
         <p className="text-sm text-muted-foreground">Toastmasters Leadership Institute</p>
       </div>
       <div className="space-y-1">
-        {learnerLinks.map(({ href, label, icon: Icon }) => {
+        {links.map(({ href, label, icon: Icon }) => {
           const active = pathname === href || (href !== "/dashboard" && pathname.startsWith(href));
           return (
             <Link

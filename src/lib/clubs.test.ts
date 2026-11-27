@@ -4,8 +4,10 @@ import {
   type Club,
   ClubLookupUnavailableError,
   canonicalClubNumber,
+  clubListPath,
   createClubsClient,
   isClubNumberQuery,
+  parseClubListResponse,
   parseClubResponse,
   parseSearchResponse,
   resolveClubSelection,
@@ -315,5 +317,112 @@ describe("resolveClubSelection", () => {
         throw new Error("bug");
       }),
     ).rejects.toThrow("bug");
+  });
+});
+
+// Shapes as the reports API answers (trimmed): district → divisions[].areas[].clubs[],
+// division → areas[].clubs[], area → clubs[].
+const listedClub = (number: string, name: string, round1: number | null = 4) => ({
+  club_number: number,
+  club_name: name,
+  club_status: "Active",
+  division: null,
+  area: null,
+  off_trained_round_1: round1,
+  off_trained_round_2: 0,
+});
+
+const districtListing = {
+  success: true,
+  fiscal_year: "2026-2027",
+  data: {
+    district: "74",
+    divisions: [
+      {
+        division: "A",
+        areas: [
+          { area: "01", clubs: [listedClub("00000113", "Johannesburg"), { bad: true }] },
+          { area: "02", clubs: [listedClub("2122", "Durban Umgeni", null)] },
+        ],
+      },
+      { division: "0D", areas: [{ area: "0A", clubs: [] }] },
+    ],
+  },
+};
+
+describe("club lists", () => {
+  test("clubListPath picks the district, division or area endpoint", () => {
+    expect(clubListPath({ district: "74" })).toBe("/api/district/74");
+    expect(clubListPath({ district: "74", division: "D" })).toBe("/api/district/74/division/D");
+    expect(clubListPath({ district: "74", division: "D", area: "01" })).toBe(
+      "/api/district/74/area/D/01",
+    );
+    expect(clubListPath({ district: "74", area: "01" })).toBeNull();
+    expect(clubListPath({ district: "../x" })).toBeNull();
+    expect(clubListPath({ district: "" })).toBeNull();
+  });
+
+  test("parses a district listing with division and area from where clubs sit", () => {
+    const clubs = parseClubListResponse(districtListing, { district: "74" });
+    expect(clubs).toEqual([
+      {
+        clubNumber: "113",
+        clubName: "Johannesburg",
+        district: "74",
+        division: "A",
+        area: "01",
+        status: "Active",
+        officersTrained: { round1: 4, round2: 0 },
+        fiscalYear: "2026-2027",
+      },
+      expect.objectContaining({
+        clubNumber: "2122",
+        area: "02",
+        officersTrained: { round1: null, round2: 0 },
+      }),
+    ]);
+  });
+
+  test("parses division and area listings", () => {
+    const division = parseClubListResponse(
+      { success: true, data: { areas: [{ area: "01", clubs: [listedClub("9", "Nine")] }] } },
+      { district: "74", division: "D" },
+    );
+    expect(division[0]).toMatchObject({ division: "D", area: "01", fiscalYear: null });
+    const area = parseClubListResponse(
+      { success: true, data: { fiscal_year: "2026-2027", clubs: [listedClub("9", "Nine")] } },
+      { district: "74", division: "D", area: "01" },
+    );
+    expect(area[0]).toMatchObject({ division: "D", area: "01", fiscalYear: "2026-2027" });
+  });
+
+  test("throws on a response that isn't a listing", () => {
+    expect(() => parseClubListResponse({ success: false }, { district: "74" })).toThrow(
+      ClubLookupUnavailableError,
+    );
+    expect(() => parseClubListResponse({ success: true, data: {} }, { district: "74" })).toThrow(
+      ClubLookupUnavailableError,
+    );
+  });
+
+  test("listClubs fetches once, caches, says null for an unknown district and throws when down", async () => {
+    const { fetch, calls } = fakeFetch((url) =>
+      url.endsWith("/api/district/74") ? json(districtListing) : json({}, 404),
+    );
+    const client = createClubsClient({ fetch, baseUrl: "https://tm.test" });
+    expect(await client.listClubs({ district: "74" })).toHaveLength(2);
+    expect(await client.listClubs({ district: "74" })).toHaveLength(2);
+    expect(calls).toEqual(["https://tm.test/api/district/74"]);
+    expect(await client.listClubs({ district: "999" })).toBeNull();
+    expect(await client.listClubs({ district: "" })).toBeNull();
+
+    const down = createClubsClient({
+      fetch: fakeFetch(() => {
+        throw new TypeError("fetch failed");
+      }).fetch,
+    });
+    await expect(down.listClubs({ district: "74" })).rejects.toBeInstanceOf(
+      ClubLookupUnavailableError,
+    );
   });
 });

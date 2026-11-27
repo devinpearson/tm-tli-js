@@ -1,0 +1,496 @@
+/**
+ * Who to chase for club officer training: per club and per club officer role, whether the role
+ * is trained this round, in progress, registered (nobody has started) or not registered.
+ *
+ * Scope-agnostic on purpose. The admin Clubs report asks for every club; an Area or Division
+ * Director's view asks for its own clubs with the same filters. Callers decide who may see
+ * what; nothing here checks a session.
+ *
+ * - "Trained" comes from the round's CourseCompletion snapshots (club and role as they were when
+ *   the course was finished), the same rule as buildClubReport.
+ * - The other statuses come from people's profiles now (User.clubNumber and officerRole):
+ *   "in progress" when they have an officer-training course started, "registered" when not.
+ * - Clubs: every club with a completion or a registered officer, plus every club in the district
+ *   from the Toastmasters reports API when it can be reached, so clubs with nobody on TLI show.
+ *
+ * The rules are pure (and unit-tested); the loader at the bottom reads the database and the API.
+ */
+
+import { canonicalClubNumber, type ListedClub, listClubs } from "@/lib/clubs";
+import { csvCell } from "@/lib/csv";
+import { logger } from "@/lib/logger";
+import {
+  buildClubReport,
+  CLUB_OFFICER_ROLES,
+  type ClubFilters,
+  type ClubOfficerRole,
+  clubOfficerRole,
+  defaultReportRound,
+  filterClubs,
+  getTimeZone,
+  listRounds,
+  loadRoundCompletions,
+  NO_CLUB_LABEL,
+  OFFICERS_TRAINED_GOAL,
+  type ReportCompletion,
+  type RoundDates,
+  type TrainedPerson,
+} from "@/lib/training-rounds";
+
+export type OfficerStatus = "trained" | "in_progress" | "registered" | "not_registered";
+
+export const OFFICER_STATUS_LABELS: Record<OfficerStatus, string> = {
+  trained: "Trained",
+  in_progress: "In progress",
+  registered: "Registered, not started",
+  not_registered: "Not registered",
+};
+
+/** A registered learner who holds a club officer role at a club, from their profile now. */
+export type ClubOfficer = {
+  userId: string;
+  name: string;
+  clubNumber: string | null;
+  clubName: string | null;
+  district: string | null;
+  division: string | null;
+  area: string | null;
+  officerRole: string | null;
+  /** Has an officer-training course in progress (started, not finished). */
+  startedOfficerTraining: boolean;
+};
+
+/** Someone who holds a role at the club now and isn't trained this round. */
+export type OutstandingOfficer = {
+  userId: string;
+  name: string;
+  role: ClubOfficerRole;
+  status: "in_progress" | "registered";
+};
+
+export type RoleStatus = {
+  role: ClubOfficerRole;
+  status: OfficerStatus;
+  /** Trained for this club in this role this round (completion snapshots). */
+  trained: TrainedPerson[];
+  /** Holding the role now and not trained this round, in progress first. */
+  outstanding: OutstandingOfficer[];
+};
+
+export type ClubStatusRow = {
+  /** Null only for the "No club given" bucket of completions without a club. */
+  clubNumber: string | null;
+  clubName: string | null;
+  district: string | null;
+  division: string | null;
+  area: string | null;
+  /** "Active", "Suspended", ... from the reports API; null when it isn't listed there. */
+  clubStatus: string | null;
+  /** All seven club officer roles, in order. */
+  roles: RoleStatus[];
+  /** Roles trained this round (TLI's count). */
+  trainedCount: number;
+  /** More roles to train to reach OFFICERS_TRAINED_GOAL; 0 once met. */
+  needed: number;
+  meetsGoal: boolean;
+  /** Toastmasters' own count of officers trained for the matching period, when known. */
+  officialTrained: number | null;
+  /** The club is in the reports API's list for its district. */
+  listed: boolean;
+  /** Completions by people whose role isn't a club officer role; they don't count. */
+  otherCompletions: TrainedPerson[];
+};
+
+// --- Toastmasters' own counts ----------------------------------------------------------------
+
+/**
+ * Which Toastmasters training period a TLI round corresponds to, by its last day: a round ending
+ * June to October is period 1 (June–August) of the Toastmasters year starting that July; one
+ * ending November to May is period 2 (November–February) of the year it falls in.
+ */
+export function officialPeriodFor(round: Pick<RoundDates, "endsOn">): {
+  fiscalYear: string;
+  period: 1 | 2;
+} {
+  const year = round.endsOn.getUTCFullYear();
+  const month = round.endsOn.getUTCMonth(); // 0 = January
+  if (month >= 5 && month <= 9) return { fiscalYear: `${year}-${year + 1}`, period: 1 };
+  const start = month >= 10 ? year : year - 1;
+  return { fiscalYear: `${start}-${start + 1}`, period: 2 };
+}
+
+/** Toastmasters' count of officers trained for the round, or null when the listing can't say. */
+export function officialTrainedCount(
+  club: Pick<ListedClub, "officersTrained" | "fiscalYear">,
+  round: Pick<RoundDates, "endsOn">,
+): number | null {
+  const { fiscalYear, period } = officialPeriodFor(round);
+  if (club.fiscalYear && club.fiscalYear !== fiscalYear) return null;
+  return period === 1 ? club.officersTrained.round1 : club.officersTrained.round2;
+}
+
+// --- Building the rows -----------------------------------------------------------------------
+
+function clubKey(value: string | null | undefined): string {
+  return canonicalClubNumber(value) ?? value?.trim() ?? "";
+}
+
+function firstText(...values: (string | null | undefined)[]): string | null {
+  for (const value of values) {
+    const text = value?.trim();
+    if (text) return text;
+  }
+  return null;
+}
+
+/**
+ * The per-club, per-role status for one round.
+ *
+ * - `completions`: the round's officer-training completions (loadRoundCompletions).
+ * - `officers`: registered users with a club and a role (others are ignored).
+ * - `listedClubs`: the reports API's clubs for the district(s), or null when unavailable.
+ *
+ * A person trained this round (for any club or role) is never outstanding. A role whose holders
+ * are all trained under another role or club counts as "registered" with nobody outstanding.
+ * Club details come from the API listing first, then the latest completion, then a profile.
+ * Rows come at-risk first: furthest from the goal, then by name; "No club given" last.
+ */
+export function buildClubStatus(input: {
+  completions: ReportCompletion[];
+  officers: ClubOfficer[];
+  listedClubs?: ListedClub[] | null;
+  round: Pick<RoundDates, "endsOn">;
+}): ClubStatusRow[] {
+  const completions = input.completions.map((completion) => ({
+    ...completion,
+    clubNumber: clubKey(completion.clubNumber) || null,
+  }));
+  const report = buildClubReport(completions);
+  const reportByClub = new Map(report.map((row) => [row.clubNumber ?? "", row]));
+  const trainedUsers = new Set(completions.map((completion) => completion.userId));
+
+  const officersByClub = new Map<string, ClubOfficer[]>();
+  for (const officer of input.officers) {
+    const key = clubKey(officer.clubNumber);
+    if (!key || !clubOfficerRole(officer.officerRole)) continue;
+    const list = officersByClub.get(key) ?? [];
+    list.push(officer);
+    officersByClub.set(key, list);
+  }
+
+  const listedByClub = new Map(
+    (input.listedClubs ?? []).map((club) => [clubKey(club.clubNumber), club]),
+  );
+
+  const keys = new Set<string>([
+    ...reportByClub.keys(),
+    ...officersByClub.keys(),
+    ...listedByClub.keys(),
+  ]);
+
+  const rows: ClubStatusRow[] = [];
+  for (const key of keys) {
+    const reportRow = reportByClub.get(key);
+    const listed = key ? listedByClub.get(key) : undefined;
+    const officers = (officersByClub.get(key) ?? []).sort((a, b) => a.name.localeCompare(b.name));
+    const officer = officers[0];
+
+    const roles: RoleStatus[] = CLUB_OFFICER_ROLES.map((role) => {
+      const trained = reportRow?.roles.find((item) => item.role === role)?.people ?? [];
+      const holders = officers.filter((person) => clubOfficerRole(person.officerRole) === role);
+      const outstanding: OutstandingOfficer[] = holders
+        .filter((person) => !trainedUsers.has(person.userId))
+        .map((person) => ({
+          userId: person.userId,
+          name: person.name,
+          role,
+          status: person.startedOfficerTraining
+            ? ("in_progress" as const)
+            : ("registered" as const),
+        }))
+        .sort((a, b) => (a.status === b.status ? 0 : a.status === "in_progress" ? -1 : 1));
+      let status: OfficerStatus = "not_registered";
+      if (trained.length > 0) status = "trained";
+      else if (outstanding.some((person) => person.status === "in_progress"))
+        status = "in_progress";
+      else if (holders.length > 0) status = "registered";
+      return { role, status, trained, outstanding };
+    });
+
+    const trainedCount = roles.filter((role) => role.status === "trained").length;
+    const hasClub = key !== "";
+    rows.push({
+      clubNumber: hasClub ? key : null,
+      clubName: hasClub
+        ? firstText(listed?.clubName, reportRow?.clubName, officer?.clubName)
+        : null,
+      district: firstText(listed?.district, reportRow?.district, officer?.district),
+      division: firstText(listed?.division, reportRow?.division, officer?.division),
+      area: firstText(listed?.area, reportRow?.area, officer?.area),
+      clubStatus: listed?.status ?? null,
+      roles,
+      trainedCount,
+      needed: hasClub ? Math.max(0, OFFICERS_TRAINED_GOAL - trainedCount) : 0,
+      meetsGoal: hasClub && trainedCount >= OFFICERS_TRAINED_GOAL,
+      officialTrained: listed ? officialTrainedCount(listed, input.round) : null,
+      listed: Boolean(listed),
+      otherCompletions: reportRow?.otherCompletions ?? [],
+    });
+  }
+
+  return sortByRisk(rows);
+}
+
+/** At risk first: clubs furthest from the goal, then by name and number; no-club bucket last. */
+export function sortByRisk<T extends Pick<ClubStatusRow, "clubNumber" | "clubName" | "needed">>(
+  rows: T[],
+): T[] {
+  const name = (row: T) => (row.clubName ?? row.clubNumber ?? "").trim().toLowerCase();
+  return [...rows].sort((a, b) => {
+    if (!a.clubNumber !== !b.clubNumber) return a.clubNumber ? -1 : 1;
+    return (
+      b.needed - a.needed ||
+      name(a).localeCompare(name(b)) ||
+      (a.clubNumber ?? "").localeCompare(b.clubNumber ?? "", undefined, { numeric: true })
+    );
+  });
+}
+
+/** Keeps only the given clubs (canonical numbers compared). */
+export function onlyClubs<T extends Pick<ClubStatusRow, "clubNumber">>(
+  rows: T[],
+  clubNumbers: string[],
+): T[] {
+  const wanted = new Set(clubNumbers.map(clubKey).filter(Boolean));
+  return rows.filter((row) => row.clubNumber && wanted.has(row.clubNumber));
+}
+
+/** Everyone outstanding at a club, role order. */
+export function outstandingOfficers(row: Pick<ClubStatusRow, "roles">): OutstandingOfficer[] {
+  return row.roles.flatMap((role) => role.outstanding);
+}
+
+export function summarizeClubStatus(rows: ClubStatusRow[]) {
+  const clubs = rows.filter((row) => row.clubNumber);
+  return {
+    clubs: clubs.length,
+    clubsMeetingGoal: clubs.filter((row) => row.meetsGoal).length,
+    /** Fewer than OFFICERS_TRAINED_GOAL roles trained. */
+    clubsAtRisk: clubs.filter((row) => !row.meetsGoal).length,
+    clubsWithNoneTrained: clubs.filter((row) => row.trainedCount === 0).length,
+    officersOutstanding: clubs.reduce((sum, row) => sum + outstandingOfficers(row).length, 0),
+  };
+}
+
+// --- CSV -------------------------------------------------------------------------------------
+
+function personLabel(person: TrainedPerson, withRole = false, memberNumbers = true): string {
+  const role = withRole && person.officerRole?.trim() ? ` (${person.officerRole.trim()})` : "";
+  return `${person.name}${memberNumbers ? ` #${person.memberNumber}` : ""}${role}`;
+}
+
+/**
+ * The Clubs report as CSV. The first columns are the ones the report has always had (trained
+ * names per role); the status columns, "Needs", Toastmasters' count and who's outstanding follow.
+ *
+ * `memberNumbers: false` leaves members' numbers out (the leader view's export).
+ */
+export function clubStatusCsv(
+  rows: ClubStatusRow[],
+  roundName: string,
+  options: { memberNumbers?: boolean } = {},
+): string {
+  const memberNumbers = options.memberNumbers ?? true;
+  const headers = [
+    "Round",
+    "Club number",
+    "Club name",
+    "District",
+    "Division",
+    "Area",
+    "Roles trained",
+    "Meets goal",
+    ...CLUB_OFFICER_ROLES,
+    "Other completions",
+    "Needs",
+    "Toastmasters count",
+    "Club status",
+    ...CLUB_OFFICER_ROLES.map((role) => `${role} status`),
+    "Outstanding officers",
+  ];
+  const lines = rows.map((row) =>
+    [
+      roundName,
+      row.clubNumber ?? NO_CLUB_LABEL,
+      row.clubName,
+      row.district,
+      row.division,
+      row.area,
+      `${row.trainedCount}/${CLUB_OFFICER_ROLES.length}`,
+      row.clubNumber ? (row.meetsGoal ? "Yes" : "No") : "",
+      ...row.roles.map((role) =>
+        role.trained.map((person) => personLabel(person, false, memberNumbers)).join("; "),
+      ),
+      row.otherCompletions.map((person) => personLabel(person, true, memberNumbers)).join("; "),
+      row.clubNumber ? row.needed : "",
+      row.officialTrained,
+      row.clubStatus,
+      ...row.roles.map((role) => (row.clubNumber ? OFFICER_STATUS_LABELS[role.status] : "")),
+      outstandingOfficers(row)
+        .map(
+          (person) =>
+            `${person.name} (${person.role}, ${OFFICER_STATUS_LABELS[person.status].toLowerCase()})`,
+        )
+        .join("; "),
+    ]
+      .map(csvCell)
+      .join(","),
+  );
+  return [headers.map(csvCell).join(","), ...lines].join("\r\n");
+}
+
+// --- Loading ---------------------------------------------------------------------------------
+
+/** Most districts the report lists from the reports API in one go. */
+export const MAX_LISTED_DISTRICTS = 5;
+
+export type OfficialListState = {
+  /** "ok": every district listed; "unavailable": at least one couldn't be; "none": no district known. */
+  state: "ok" | "unavailable" | "none";
+  districts: string[];
+  unavailableDistricts: string[];
+};
+
+export type ClubStatusQuery = {
+  round: RoundDates;
+  /** District, division and area to keep (case-insensitive); empty keeps every club. */
+  filters?: ClubFilters;
+  /** Keep only these clubs. */
+  clubNumbers?: string[];
+  /** List the district's clubs from the reports API (default true). */
+  includeListed?: boolean;
+};
+
+export type ClubStatusResult = { rows: ClubStatusRow[]; official: OfficialListState };
+
+/** The districts to list: the filter's, else every district TLI has people or completions in. */
+export function districtsToList(
+  filters: ClubFilters | undefined,
+  officers: Pick<ClubOfficer, "district">[],
+  completions: Pick<ReportCompletion, "district">[],
+): string[] {
+  const wanted = filters?.district?.trim();
+  if (wanted) return [wanted];
+  const districts = [...officers, ...completions]
+    .map((item) => item.district?.trim())
+    .filter((value): value is string => Boolean(value));
+  return [...new Set(districts)]
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+    .slice(0, MAX_LISTED_DISTRICTS);
+}
+
+async function db() {
+  return (await import("@/lib/prisma")).prisma;
+}
+
+/** Registered users holding a club officer role, with whether they've started officer training. */
+export async function loadClubOfficers(clubNumbers?: string[]): Promise<ClubOfficer[]> {
+  const prisma = await db();
+  const users = await prisma.user.findMany({
+    where: {
+      clubNumber: clubNumbers ? { in: clubNumbers.map(clubKey).filter(Boolean) } : { not: null },
+      officerRole: { not: null },
+    },
+    select: {
+      id: true,
+      name: true,
+      clubNumber: true,
+      clubName: true,
+      district: true,
+      division: true,
+      area: true,
+      officerRole: true,
+      courseProgress: {
+        where: {
+          status: "IN_PROGRESS",
+          completedAt: null,
+          course: { officerTraining: true, published: true },
+        },
+        select: { id: true },
+        take: 1,
+      },
+    },
+  });
+  return users
+    .filter((user) => clubOfficerRole(user.officerRole))
+    .map(({ id, courseProgress, ...user }) => ({
+      ...user,
+      userId: id,
+      startedOfficerTraining: courseProgress.length > 0,
+    }));
+}
+
+async function loadListedClubs(districts: string[]) {
+  const results = await Promise.allSettled(districts.map((district) => listClubs({ district })));
+  const clubs: ListedClub[] = [];
+  const unavailableDistricts: string[] = [];
+  results.forEach((result, index) => {
+    if (result.status === "fulfilled") clubs.push(...(result.value ?? []));
+    else {
+      unavailableDistricts.push(districts[index]);
+      logger.warn("Listing a district's clubs failed", {
+        district: districts[index],
+        error: result.reason instanceof Error ? result.reason.message : String(result.reason),
+      });
+    }
+  });
+  return { clubs, unavailableDistricts };
+}
+
+/**
+ * Per-club officer-training status for a round, for any scope: pass `filters` (district,
+ * division, area) or `clubNumbers`. When the reports API is down the rows still come, from TLI's
+ * own data only, and `official.state` says "unavailable".
+ */
+export async function loadClubStatus(query: ClubStatusQuery): Promise<ClubStatusResult> {
+  const [completions, officers] = await Promise.all([
+    loadRoundCompletions(query.round),
+    loadClubOfficers(query.clubNumbers),
+  ]);
+
+  const districts =
+    query.includeListed === false ? [] : districtsToList(query.filters, officers, completions);
+  const { clubs: listedClubs, unavailableDistricts } = districts.length
+    ? await loadListedClubs(districts)
+    : { clubs: [], unavailableDistricts: [] };
+
+  let rows = buildClubStatus({ completions, officers, listedClubs, round: query.round });
+  if (query.clubNumbers) rows = onlyClubs(rows, query.clubNumbers);
+  if (query.filters) rows = filterClubs(rows, query.filters);
+
+  return {
+    rows,
+    official: {
+      state: districts.length === 0 ? "none" : unavailableDistricts.length ? "unavailable" : "ok",
+      districts,
+      unavailableDistricts,
+    },
+  };
+}
+
+/**
+ * The admin Clubs report: `roundId` if it exists, else the default round, with every club
+ * (unfiltered, so the filter menus can list every district, division and area).
+ */
+export async function loadClubStatusReport(roundId?: string | null) {
+  const timeZone = getTimeZone();
+  const rounds = await listRounds();
+  const round =
+    rounds.find((item) => item.id === roundId) ?? defaultReportRound(rounds, new Date(), timeZone);
+  if (!round) {
+    const official: OfficialListState = { state: "none", districts: [], unavailableDistricts: [] };
+    return { rounds, round: null, timeZone, rows: [] as ClubStatusRow[], official };
+  }
+  const { rows, official } = await loadClubStatus({ round });
+  return { rounds, round, timeZone, rows, official };
+}

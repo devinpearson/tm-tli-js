@@ -304,12 +304,15 @@ export function buildClubReport(completions: ReportCompletion[]): ClubRow[] {
 
 export type ClubFilters = { district?: string; division?: string; area?: string };
 
+/** Where a club sits; every club report row has these. */
+export type ClubPlace = { district: string | null; division: string | null; area: string | null };
+
 function matches(value: string | null, filter: string | undefined): boolean {
   const wanted = filter?.trim().toLowerCase();
   return !wanted || value?.trim().toLowerCase() === wanted;
 }
 
-export function filterClubs(rows: ClubRow[], filters: ClubFilters): ClubRow[] {
+export function filterClubs<T extends ClubPlace>(rows: T[], filters: ClubFilters): T[] {
   return rows.filter(
     (row) =>
       matches(row.district, filters.district) &&
@@ -319,8 +322,8 @@ export function filterClubs(rows: ClubRow[], filters: ClubFilters): ClubRow[] {
 }
 
 /** The distinct districts, divisions and areas in the report, for filter menus. */
-export function filterOptions(rows: ClubRow[]) {
-  const distinct = (pick: (row: ClubRow) => string | null) =>
+export function filterOptions(rows: ClubPlace[]) {
+  const distinct = (pick: (row: ClubPlace) => string | null) =>
     [...new Set(rows.map(pick).filter((value): value is string => Boolean(value?.trim())))].sort(
       (a, b) => a.localeCompare(b, undefined, { numeric: true }),
     );
@@ -331,14 +334,6 @@ export function filterOptions(rows: ClubRow[]) {
   };
 }
 
-export function summarizeClubs(rows: ClubRow[]) {
-  const clubs = rows.filter((row) => row.clubNumber);
-  return {
-    clubsWithTraining: clubs.length,
-    clubsMeetingGoal: clubs.filter((row) => row.meetsGoal).length,
-  };
-}
-
 /**
  * One CSV cell: quoted, with quotes doubled, and a leading ' on values a spreadsheet would read
  * as a formula (starting with = + - @, or a tab or carriage return).
@@ -346,45 +341,7 @@ export function summarizeClubs(rows: ClubRow[]) {
 // One escaper for every CSV export: quoting and spreadsheet-formula neutralising.
 export { csvCell } from "@/lib/csv";
 
-import { csvCell } from "@/lib/csv";
 import { logger } from "@/lib/logger";
-
-function personLabel(person: TrainedPerson, withRole = false): string {
-  const role = withRole && person.officerRole?.trim() ? ` (${person.officerRole.trim()})` : "";
-  return `${person.name} #${person.memberNumber}${role}`;
-}
-
-export function clubReportCsv(rows: ClubRow[], roundName: string): string {
-  const headers = [
-    "Round",
-    "Club number",
-    "Club name",
-    "District",
-    "Division",
-    "Area",
-    "Roles trained",
-    "Meets goal",
-    ...CLUB_OFFICER_ROLES,
-    "Other completions",
-  ];
-  const lines = rows.map((row) =>
-    [
-      roundName,
-      row.clubNumber ?? NO_CLUB_LABEL,
-      row.clubName,
-      row.district,
-      row.division,
-      row.area,
-      `${row.rolesCovered}/${CLUB_OFFICER_ROLES.length}`,
-      row.clubNumber ? (row.meetsGoal ? "Yes" : "No") : "",
-      ...row.roles.map((role) => role.people.map((person) => personLabel(person)).join("; ")),
-      row.otherCompletions.map((person) => personLabel(person, true)).join("; "),
-    ]
-      .map(csvCell)
-      .join(","),
-  );
-  return [headers.map(csvCell).join(","), ...lines].join("\r\n");
-}
 
 /**
  * Whether a learner may start an officer-training course again: it's complete, a round is
@@ -569,17 +526,4 @@ export function roundSaveFailure(error: unknown): { error: string; status: numbe
   }
   logger.error("Saving a training round failed", { error });
   return { error: "Unable to save the round.", status: 500 };
-}
-
-/**
- * The Clubs report for a round: `roundId` if it exists, else the default round. `clubs` is
- * unfiltered, so the filter menus can list every district, division and area in the round.
- */
-export async function loadClubReport(roundId?: string | null) {
-  const timeZone = getTimeZone();
-  const rounds = await listRounds();
-  const round =
-    rounds.find((item) => item.id === roundId) ?? defaultReportRound(rounds, new Date(), timeZone);
-  const clubs = round ? buildClubReport(await loadRoundCompletions(round)) : [];
-  return { rounds, round, clubs, timeZone };
 }
