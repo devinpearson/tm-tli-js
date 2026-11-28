@@ -878,7 +878,7 @@ Area Director's clubs have had no reminder, note or visit lately.
 - Visits: "due 30 November · 2 days left" while a visit round is open.
 - Group "Act now" by area for Division Directors (or an area filter that remembers itself).
 
-### 9.4 The leader page early in a round and after it (S)
+### 9.4 The leader page early in a round and after it (S) — done 28 November 2026
 
 A day into Round 2 the leader page still says "Clubs needing help: 21" (8.8 fixed only the admin
 pages). Willem, Cape Town Club's President, trained in Round 1, but shows as "Registered, not
@@ -890,11 +890,20 @@ round's.
 - "Trained in Round 1, not yet this round" for officers trained last round.
 - In a finished round, roles not trained say "Not trained in this round", not today's status.
 
-### 9.5 Leader CSV (S)
+Built: for the first 14 days the leader tile reads "Below the goal so far" with "Round 2 started
+yesterday: too early to say which clubs need help". Outstanding officers who trained in the round
+before show "(trained in Round 1, not yet this round)" on the leader and admin Clubs pages and in
+both CSVs (loadTrainedLastRound from src/lib/my-club.ts, markTrainedLastRound). In a finished round
+untrained roles say "Not trained in this round" with nobody listed, on the pages and in the CSVs.
+
+### 9.5 Leader CSV (S) — done 28 November 2026
 
 The leader CSV writes the area as "01" (Marlene pastes it into slides) and has no visits.
 
 - Area as "C01"; add "Visited on" and "Visit report sent" for the visit round shown.
+
+Built: both club CSVs write areas as "C01" (areaCode in src/lib/clubs.ts); the leader CSV ends with
+"Visited on" and "Visit report sent" for the visit round the page shows (loadVisitStatuses).
 
 ### 9.6 Launching a course (S–M)
 

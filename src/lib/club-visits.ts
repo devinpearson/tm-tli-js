@@ -408,3 +408,18 @@ export async function deleteClubVisit(input: {
     return true;
   });
 }
+
+/**
+ * The visit round to show beside a training round and each club's visit in it: what the leader
+ * page and its CSV both use (backlogs 8.3, 9.5). `today` is "YYYY-MM-DD" in the district's time
+ * zone.
+ */
+export async function loadVisitStatuses(
+  clubNumbers: string[],
+  round: { startsOn: Date; endsOn: Date },
+  today: string,
+): Promise<{ visitRound: VisitRound | null; statuses: Map<string, ClubVisitStatus> }> {
+  const visitRound = visitRoundForTrainingRound(round, today);
+  if (!visitRound) return { visitRound, statuses: new Map() };
+  return { visitRound, statuses: clubVisitStatuses(await loadClubVisits(clubNumbers), visitRound) };
+}

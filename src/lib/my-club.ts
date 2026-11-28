@@ -339,9 +339,10 @@ export function previousRound<T extends RoundDates>(rounds: T[], round: RoundDat
 
 /**
  * Of these people, who finished officer training (online or credited in person) in the round
- * before `round`, by user id, with that round's name.
+ * before `round`, by user id, with that round's name. My club and the leader and admin club
+ * reports use it (backlogs 8.1, 9.4).
  */
-async function loadTrainedLastRound(
+export async function loadTrainedLastRound(
   userIds: string[],
   round: RoundDates,
 ): Promise<Map<string, string>> {

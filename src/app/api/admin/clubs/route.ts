@@ -4,7 +4,7 @@ import { requireAdmin } from "@/lib/admin";
 import { auth } from "@/lib/auth";
 import { clubStatusCsv, loadClubStatusReport, summarizeClubStatus } from "@/lib/club-status";
 import { CSV_BOM, CSV_LINE_END, csvFilename } from "@/lib/csv";
-import { filterClubs } from "@/lib/training-rounds";
+import { filterClubs, getTimeZone, roundStatus } from "@/lib/training-rounds";
 
 /**
  * The Clubs report as JSON, or as CSV with `format=csv`: every club with a status per officer
@@ -32,12 +32,17 @@ export async function GET(request: Request) {
 
   if (searchParams.get("format") === "csv") {
     const filename = csvFilename("tli-clubs", round.name);
-    return new NextResponse(`${CSV_BOM}${clubStatusCsv(rows, round.name)}${CSV_LINE_END}`, {
-      headers: {
-        "Content-Type": "text/csv; charset=utf-8",
-        "Content-Disposition": `attachment; filename="${filename}"`,
+    return new NextResponse(
+      `${CSV_BOM}${clubStatusCsv(rows, round.name, {
+        finished: roundStatus(round, new Date(), getTimeZone()) === "past",
+      })}${CSV_LINE_END}`,
+      {
+        headers: {
+          "Content-Type": "text/csv; charset=utf-8",
+          "Content-Disposition": `attachment; filename="${filename}"`,
+        },
       },
-    });
+    );
   }
 
   return NextResponse.json({

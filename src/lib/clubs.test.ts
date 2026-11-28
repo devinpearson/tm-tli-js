@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  areaCode,
   areaName,
   type Club,
   ClubLookupUnavailableError,
@@ -66,6 +67,8 @@ describe("areaName and homeClubsFirst", () => {
     expect(areaName({ division: "C", area: "C02" })).toBe("Area C02");
     expect(areaName({ division: null, area: "05" })).toBe("Area 05");
     expect(areaName({ division: "C", area: null })).toBeNull();
+    expect(areaCode({ division: "c", area: "1" })).toBe("C01");
+    expect(areaCode({ division: null, area: null })).toBeNull();
   });
 
   test("merges without duplicates, up to the limit", () => {

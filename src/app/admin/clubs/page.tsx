@@ -21,7 +21,13 @@ import {
   loadLastClubReminders,
 } from "@/lib/club-reminders";
 import { registrationInviteMessage, registrationUrl } from "@/lib/club-sections";
-import { loadClubStatusReport, summarizeClubStatus } from "@/lib/club-status";
+import {
+  loadClubStatusReport,
+  markTrainedLastRound,
+  outstandingUserIds,
+  summarizeClubStatus,
+} from "@/lib/club-status";
+import { loadTrainedLastRound } from "@/lib/my-club";
 import { daysIntoRound, isRoundEarly, roundAgeText } from "@/lib/round-overview";
 import { dateKey, filterClubs, filterOptions, roundStatus } from "@/lib/training-rounds";
 
@@ -77,12 +83,14 @@ export default async function AdminClubsPage({
   const now = new Date();
   const finished = roundStatus(round, now, timeZone) === "past";
   const clubNumbers = visible.flatMap((club) => (club.clubNumber ? [club.clubNumber] : []));
-  const [reminders, origin, timelines] = await Promise.all([
+  const [reminders, origin, timelines, trainedLastRound] = await Promise.all([
     loadLastClubReminders(round.id, clubNumbers),
     getAppOrigin(),
     loadClubTimelines(clubNumbers, { id: admin.id, isAdmin: true }, timeZone),
+    // Officers who trained last round but not yet this one say so (backlog 9.4).
+    finished ? new Map<string, string>() : loadTrainedLastRound(outstandingUserIds(visible), round),
   ]);
-  const items: ClubReportItem[] = visible.map((club) => ({
+  const items: ClubReportItem[] = markTrainedLastRound(visible, trainedLastRound).map((club) => ({
     club,
     // A finished round shows outcomes, not reminders (backlog 8.2).
     actions:

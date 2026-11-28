@@ -23,7 +23,7 @@
  * The rules are pure (and unit-tested); the loader at the bottom reads the database and the API.
  */
 
-import { canonicalClubNumber, type ListedClub, listClubs } from "@/lib/clubs";
+import { areaCode, canonicalClubNumber, type ListedClub, listClubs } from "@/lib/clubs";
 import { csvCell } from "@/lib/csv";
 import { logger } from "@/lib/logger";
 import { formatOfficerRoles } from "@/lib/officer-roles";
@@ -83,6 +83,8 @@ export type OutstandingOfficer = {
   name: string;
   role: ClubOfficerRole;
   status: "in_progress" | "registered";
+  /** Trained in the round before this one, not yet in this one (backlog 9.4). */
+  trainedLastRound?: string;
 };
 
 export type RoleStatus = {
@@ -173,8 +175,54 @@ export function trainedInPersonOnly(role: Pick<RoleStatus, "status" | "trained">
 }
 
 /** The label for a role's status: "Trained (in person)" when credited in person only. */
-export function roleStatusLabel(role: Pick<RoleStatus, "status" | "trained">): string {
-  return trainedInPersonOnly(role) ? "Trained (in person)" : OFFICER_STATUS_LABELS[role.status];
+/**
+ * A role's status as shown. In a finished round (backlog 9.4) a role that wasn't trained says so:
+ * "Registered, not started" would be today's state, not the round's.
+ */
+export function roleStatusLabel(
+  role: Pick<RoleStatus, "status" | "trained">,
+  finished = false,
+): string {
+  if (trainedInPersonOnly(role)) return "Trained (in person)";
+  if (finished && role.status !== "trained") return NOT_TRAINED_IN_ROUND;
+  return OFFICER_STATUS_LABELS[role.status];
+}
+
+export const NOT_TRAINED_IN_ROUND = "Not trained in this round";
+
+/** "trained in Round 1, not yet this round" for someone outstanding who trained last round. */
+export function trainedLastRoundText(roundName: string): string {
+  return `trained in ${roundName}, not yet this round`;
+}
+
+/**
+ * Marks the outstanding officers who trained in the previous round (backlog 9.4), from
+ * `trainedLastRound` (user id to that round's name; loadTrainedLastRound in src/lib/my-club.ts).
+ */
+export function markTrainedLastRound<T extends Pick<ClubStatusRow, "roles">>(
+  rows: T[],
+  trainedLastRound: ReadonlyMap<string, string>,
+): T[] {
+  if (trainedLastRound.size === 0) return rows;
+  return rows.map((row) => ({
+    ...row,
+    roles: row.roles.map((role) => ({
+      ...role,
+      outstanding: role.outstanding.map((person) => {
+        const round = trainedLastRound.get(person.userId);
+        return round ? { ...person, trainedLastRound: round } : person;
+      }),
+    })),
+  }));
+}
+
+/** The user ids of everyone outstanding in these rows. */
+export function outstandingUserIds(rows: Pick<ClubStatusRow, "roles">[]): string[] {
+  return [
+    ...new Set(
+      rows.flatMap((row) => row.roles.flatMap((role) => role.outstanding.map((p) => p.userId))),
+    ),
+  ];
 }
 
 /** Roles trained at a club, split by how: any online completion, or in-person credits only. */
@@ -449,9 +497,17 @@ function personLabel(person: TrainedPerson, withRole = false, memberNumbers = tr
 export function clubStatusCsv(
   rows: ClubStatusRow[],
   roundName: string,
-  options: { memberNumbers?: boolean } = {},
+  options: {
+    memberNumbers?: boolean;
+    /** The round has ended: roles not trained say so, and nobody is "outstanding" (9.4). */
+    finished?: boolean;
+    /** The leader view's visits (backlog 9.5): two more columns for the visit round shown. */
+    visits?: ReadonlyMap<string, { visitedOn: string; reportSent: boolean }>;
+  } = {},
 ): string {
   const memberNumbers = options.memberNumbers ?? true;
+  const finished = options.finished ?? false;
+  const visits = options.visits;
   const headers = [
     "Round",
     "Club number",
@@ -471,6 +527,7 @@ export function clubStatusCsv(
     "Roles trained in person",
     // Whose count "Meets goal" and "Needs" go by: the higher of TLI's and Toastmasters' (8.2).
     "Goal counted by",
+    ...(visits ? ["Visited on", "Visit report sent"] : []),
   ];
   const lines = rows.map((row) =>
     [
@@ -479,7 +536,8 @@ export function clubStatusCsv(
       row.clubName,
       row.district,
       row.division,
-      row.area,
+      // "C01", as every page writes it (backlog 9.5).
+      areaCode(row) ?? "",
       `${row.trainedCount}/${CLUB_OFFICER_ROLES.length}`,
       row.clubNumber ? (row.meetsGoal ? "Yes" : "No") : "",
       ...row.roles.map((role) =>
@@ -489,15 +547,27 @@ export function clubStatusCsv(
       row.clubNumber ? row.needed : "",
       row.officialTrained,
       row.clubStatus,
-      ...row.roles.map((role) => (row.clubNumber ? roleStatusLabel(role) : "")),
-      outstandingOfficers(row)
-        .map(
-          (person) =>
-            `${person.name} (${person.role}, ${OFFICER_STATUS_LABELS[person.status].toLowerCase()})`,
-        )
-        .join("; "),
+      ...row.roles.map((role) => (row.clubNumber ? roleStatusLabel(role, finished) : "")),
+      finished
+        ? ""
+        : outstandingOfficers(row)
+            .map(
+              (person) =>
+                `${person.name} (${person.role}, ${OFFICER_STATUS_LABELS[person.status].toLowerCase()}${
+                  person.trainedLastRound
+                    ? `, ${trainedLastRoundText(person.trainedLastRound)}`
+                    : ""
+                })`,
+            )
+            .join("; "),
       row.clubNumber ? trainedRoleCounts(row).inPerson : "",
       row.clubNumber ? (row.goalSource === "toastmasters" ? "Toastmasters" : "TLI") : "",
+      ...(visits
+        ? (() => {
+            const visit = row.clubNumber ? visits.get(row.clubNumber) : undefined;
+            return [visit?.visitedOn ?? "", visit ? (visit.reportSent ? "Yes" : "No") : ""];
+          })()
+        : []),
     ]
       .map(csvCell)
       .join(","),

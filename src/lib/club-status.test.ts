@@ -7,12 +7,15 @@ import {
   goalCount,
   goalStatusLabel,
   MAX_LISTED_DISTRICTS,
+  markTrainedLastRound,
+  NOT_TRAINED_IN_ROUND,
   officialDifference,
   officialPeriodFor,
   officialTrainedCount,
   onlyClubs,
   outstandingOfficers,
   outstandingPeople,
+  outstandingUserIds,
   roleStatusLabel,
   roleTrainedDates,
   summarizeClubStatus,
@@ -362,6 +365,58 @@ describe("clubStatusCsv", () => {
     expect(csv).toContain('"Ann Smith"');
     expect(csv).toContain('"Bob (Other)"');
     expect(csv).not.toContain("#100");
+  });
+});
+
+describe("leader view after and early in a round (9.4, 9.5)", () => {
+  const rows = () =>
+    buildClubStatus({
+      completions: [completion()],
+      officers: [
+        officer({ userId: "o1", name: "Willem de Villiers", officerRole: "Club Secretary" }),
+        officer({ userId: "o2", name: "Grace Adams", officerRole: "Club Treasurer" }),
+      ],
+      listedClubs: [listed({ clubNumber: "1234", division: "C", area: "1" })],
+      round,
+    });
+
+  test("a finished round says a role wasn't trained in it, not today's status", () => {
+    const secretary = rows()[0].roles.find((role) => role.role === "Club Secretary");
+    if (!secretary) throw new Error("expected the role");
+    expect(roleStatusLabel(secretary)).toBe("Registered, not started");
+    expect(roleStatusLabel(secretary, true)).toBe(NOT_TRAINED_IN_ROUND);
+    const president = rows()[0].roles.find((role) => role.role === "Club President");
+    if (!president) throw new Error("expected the role");
+    expect(roleStatusLabel(president, true)).toBe("Trained");
+  });
+
+  test("marks who trained last round, and lists everyone outstanding once", () => {
+    const before = rows();
+    expect(outstandingUserIds(before).sort()).toEqual(["o1", "o2"]);
+    const [row] = markTrainedLastRound(before, new Map([["o1", "Round 1"]]));
+    const people = outstandingOfficers(row);
+    expect(people.find((person) => person.userId === "o1")?.trainedLastRound).toBe("Round 1");
+    expect(people.find((person) => person.userId === "o2")?.trainedLastRound).toBeUndefined();
+    expect(markTrainedLastRound(before, new Map())).toBe(before);
+  });
+
+  test("the CSV writes areas as C01, marks last round, and can add visits", () => {
+    const marked = markTrainedLastRound(rows(), new Map([["o1", "Round 1"]]));
+    const [header, line] = clubStatusCsv(marked, "Round 2", {
+      memberNumbers: false,
+      visits: new Map([["1234", { visitedOn: "14 Oct 2026", reportSent: true }]]),
+    }).split("\r\n");
+    expect(header.split(",").slice(-2)).toEqual(['"Visited on"', '"Visit report sent"']);
+    expect(line).toContain('"C01"');
+    expect(line).toContain(
+      '"Willem de Villiers (Club Secretary, registered, not started, trained in Round 1, not yet this round)',
+    );
+    expect(line.endsWith('"14 Oct 2026","Yes"')).toBe(true);
+
+    const finished = clubStatusCsv(marked, "Round 1", { finished: true });
+    expect(finished).toContain(`"${NOT_TRAINED_IN_ROUND}"`);
+    expect(finished).not.toContain("Willem");
+    expect(finished.split("\r\n")[0]).not.toContain("Visited on");
   });
 });
 

@@ -25,16 +25,17 @@ import {
   loadLastClubReminders,
 } from "@/lib/club-reminders";
 import { registrationInviteMessage, registrationUrl } from "@/lib/club-sections";
+import { markTrainedLastRound, outstandingUserIds } from "@/lib/club-status";
 import {
-  clubVisitStatuses,
-  loadClubVisits,
+  loadVisitStatuses,
   reportsSentText,
   summarizeVisits,
-  visitRoundForTrainingRound,
   visitsNeeded,
 } from "@/lib/club-visits";
 import { loadLeaderTrainingFor } from "@/lib/leader-roster";
 import { areaKey, leaderSummary, loadLeaderView, scopeLabel } from "@/lib/leader-scopes";
+import { loadTrainedLastRound } from "@/lib/my-club";
+import { daysIntoRound, isRoundEarly, roundAgeText } from "@/lib/round-overview";
 import {
   formatRoundDate,
   localDateKey,
@@ -130,21 +131,26 @@ export default async function LeaderPage({
   const { round, timeZone, rows, visible, areas, areaFilter, official } = view;
   const now = new Date();
   const finished = roundStatus(round, now, timeZone) === "past";
+  // A day into a round every club is short of the goal (backlog 9.4, as 8.8 on the admin pages).
+  const early =
+    roundStatus(round, now, timeZone) === "current" &&
+    isRoundEarly(daysIntoRound(round, now, timeZone));
   const clubNumbers = rows.flatMap((row) => (row.clubNumber ? [row.clubNumber] : []));
   const [reminders, origin, isAdmin] = await Promise.all([
     loadLastClubReminders(round.id, clubNumbers),
     getAppOrigin(),
     requireAdmin(session).then(Boolean),
   ]);
-  const [timelines, visits] = await Promise.all([
-    loadClubTimelines(clubNumbers, { id: userId, isAdmin }, timeZone),
-    loadClubVisits(clubNumbers),
-  ]);
   // Club visits count in Toastmasters' visit rounds, not training rounds (backlog 8.3).
   const today = localDateKey(now, timeZone);
-  const visitRound = visitRoundForTrainingRound(round, today);
-  const visitStatuses = visitRound ? clubVisitStatuses(visits, visitRound) : new Map();
-  const items: ClubReportItem[] = visible.map((club) => ({
+  const [timelines, { visitRound, statuses: visitStatuses }, trainedLastRound] = await Promise.all([
+    loadClubTimelines(clubNumbers, { id: userId, isAdmin }, timeZone),
+    loadVisitStatuses(clubNumbers, round, today),
+    // Officers who trained last round but not yet this one say so (backlog 9.4).
+    finished ? new Map<string, string>() : loadTrainedLastRound(outstandingUserIds(visible), round),
+  ]);
+  const shown = markTrainedLastRound(visible, trainedLastRound);
+  const items: ClubReportItem[] = shown.map((club) => ({
     club,
     // A finished round shows outcomes, not reminders (backlog 8.2).
     actions:
@@ -218,11 +224,17 @@ export default async function LeaderPage({
       note: "Across these clubs this round, on TLI.",
     },
     {
-      label: finished ? "Clubs that missed the goal" : "Clubs needing help",
+      label: finished
+        ? "Clubs that missed the goal"
+        : early
+          ? "Below the goal so far"
+          : "Clubs needing help",
       value: String(summary.clubsNeedingHelp),
       note: finished
         ? `Fewer than ${OFFICERS_TRAINED_GOAL} roles trained by the end of the round.`
-        : `Fewer than ${OFFICERS_TRAINED_GOAL} roles trained so far.`,
+        : early
+          ? `${roundAgeText(round.name, daysIntoRound(round, now, timeZone))}: too early to say which clubs need help.`
+          : `Fewer than ${OFFICERS_TRAINED_GOAL} roles trained so far.`,
     },
     ...(visitRound && visitSummary
       ? [

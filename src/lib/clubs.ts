@@ -61,15 +61,21 @@ export class ClubLookupUnavailableError extends Error {
  * ignored. Returns null for anything that isn't a club number (letters, empty, all zeros).
  */
 /**
- * "Area C02": an area as the rest of the app writes it, its division letter first (backlog 9.1).
- * Null without an area. Client-safe.
+ * "C02": an area's code with its division letter first, as the rest of the app writes it
+ * (backlogs 9.1, 9.5). Null without an area. Client-safe.
  */
-export function areaName(place: { division: string | null; area: string | null }): string | null {
+export function areaCode(place: { division: string | null; area: string | null }): string | null {
   const area = place.area?.trim().toUpperCase();
   if (!area) return null;
   const padded = /^\d+$/.test(area) ? area.replace(/^0+(?=\d)/, "").padStart(2, "0") : area;
   const division = place.division?.trim().toUpperCase() ?? "";
-  return `Area ${padded.startsWith(division) ? padded : `${division}${padded}`}`;
+  return padded.startsWith(division) ? padded : `${division}${padded}`;
+}
+
+/** "Area C02". Null without an area. */
+export function areaName(place: { division: string | null; area: string | null }): string | null {
+  const code = areaCode(place);
+  return code ? `Area ${code}` : null;
 }
 
 /**

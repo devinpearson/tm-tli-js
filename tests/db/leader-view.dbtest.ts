@@ -3,8 +3,10 @@ import type { User } from "@prisma/client";
 import { POST as remind } from "@/app/api/leader/clubs/reminders/route";
 import { GET as exportClubs } from "@/app/api/leader/clubs/route";
 import { AUDIT_ACTIONS } from "@/lib/audit";
+import { visitRoundFor } from "@/lib/club-visits";
 import type { ListedClub } from "@/lib/clubs";
 import { loadLeaderView } from "@/lib/leader-scopes";
+import { localDateKey } from "@/lib/training-rounds";
 
 import {
   createCompletion,
@@ -239,5 +241,51 @@ describe("POST /api/leader/clubs/reminders", () => {
     signIn(await leader("AREA"));
     expect((await sendReminder({ clubNumber: "1001" })).status).toBe(400);
     expect((await sendReminder({ clubNumber: "1001", roundId: "nope" })).status).toBe(404);
+  });
+});
+
+describe("leader CSV and last round (9.4, 9.5)", () => {
+  test("areas read D01, visits are listed, and last round's training is noted", async () => {
+    const { secretary } = await setUp();
+    const previous = await prisma.trainingRound.create({
+      data: { name: "Previous round", startsOn: dayFromToday(-120), endsOn: dayFromToday(-30) },
+    });
+    const course = await prisma.course.findFirstOrThrow({ where: { officerTraining: true } });
+    await prisma.courseCompletion.create({
+      data: {
+        userId: secretary.id,
+        courseId: course.id,
+        courseTitle: course.title,
+        completedAt: new Date(previous.startsOn.getTime() + 5 * 86_400_000),
+        certificateCode: "TLI-PRVR-AAAA",
+        name: secretary.name,
+        memberNumber: secretary.memberNumber,
+        clubNumber: "1001",
+        officerRole: "Club Secretary",
+      },
+    });
+    const director = await leader("AREA");
+    await prisma.clubVisit.create({
+      data: {
+        clubNumber: "1001",
+        visitedOn: new Date(`${localDateKey(new Date(), "UTC")}T00:00:00Z`),
+        reportSent: true,
+        authorId: director.id,
+        authorName: "Lee Leader",
+      },
+    });
+    signIn(director);
+
+    const { status, text } = await csv();
+    expect(status).toBe(200);
+    const [header, ...lines] = text.replace(/^﻿/, "").trim().split("\r\n");
+    expect(header.split(",").slice(-2)).toEqual(['"Visited on"', '"Visit report sent"']);
+    const alpha = lines.find((line) => line.includes('"1001"')) ?? "";
+    expect(alpha).toContain('"D01"');
+    expect(alpha).toContain(
+      "Sam Secretary (Club Secretary, registered, not started, trained in Previous round, not yet this round)",
+    );
+    // Today is in a visit round except in June.
+    if (visitRoundFor(localDateKey(new Date(), "UTC"))) expect(alpha.endsWith('"Yes"')).toBe(true);
   });
 });

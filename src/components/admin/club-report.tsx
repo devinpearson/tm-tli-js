@@ -24,6 +24,7 @@ import {
   officialDifference,
   type RoleStatus,
   roleStatusLabel,
+  trainedLastRoundText,
 } from "@/lib/club-status";
 import { CLUB_VISIT_NOTE_MAX_LENGTH, type ClubVisitStatus } from "@/lib/club-visits";
 import { formatOfficerRoles } from "@/lib/officer-roles";
@@ -383,35 +384,45 @@ function TrainedCount({
   );
 }
 
-function RoleCell({ role }: { role: RoleStatus }) {
+function RoleCell({ role, finished = false }: { role: RoleStatus; finished?: boolean }) {
+  // A finished round says only whether the role was trained in it (backlog 9.4): who holds it
+  // now, and whether they've started, is today's state, not the round's.
   const people =
-    role.status === "trained"
-      ? role.trained.map(
-          (person) =>
-            `${person.name}${trainingMethod(person) === "in_person" ? " (in person)" : ""}`,
-        )
-      : role.outstanding.map(
-          (person) =>
-            `${person.name}${role.outstanding.length > 1 && person.status === "in_progress" ? " (started)" : ""}`,
-        );
+    finished && role.status !== "trained"
+      ? []
+      : role.status === "trained"
+        ? role.trained.map(
+            (person) =>
+              `${person.name}${trainingMethod(person) === "in_person" ? " (in person)" : ""}`,
+          )
+        : role.outstanding.map(
+            (person) =>
+              `${person.name}${
+                person.trainedLastRound
+                  ? ` (${trainedLastRoundText(person.trainedLastRound)})`
+                  : role.outstanding.length > 1 && person.status === "in_progress"
+                    ? " (started)"
+                    : ""
+              }`,
+          );
   return (
     <div className="space-y-1">
       <Badge variant={STATUS_VARIANT[role.status]} className="h-auto text-left whitespace-normal">
-        {roleStatusLabel(role)}
+        {roleStatusLabel(role, finished)}
       </Badge>
       {people.length ? <p className="text-xs">{people.join(", ")}</p> : null}
     </div>
   );
 }
 
-function RoleList({ club }: { club: ClubStatusRow }) {
+function RoleList({ club, finished = false }: { club: ClubStatusRow; finished?: boolean }) {
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 text-sm">
       {club.roles.map((role) => (
         <div key={role.role} className="contents">
           <dt className="text-muted-foreground">{role.role}</dt>
           <dd>
-            <RoleCell role={role} />
+            <RoleCell role={role} finished={finished} />
           </dd>
         </div>
       ))}
@@ -503,7 +514,7 @@ function ClubTable({
                 <GoalBadge club={item.club} finished={finished} />
               </div>
               <VisitLine item={item} />
-              <RoleList club={item.club} />
+              <RoleList club={item.club} finished={finished} />
               <OtherCompletions club={item.club} />
               <Actions item={item} />
             </CardContent>
@@ -548,7 +559,7 @@ function ClubTable({
                 </TableCell>
                 {item.club.roles.map((role) => (
                   <TableCell key={role.role} className="min-w-20 whitespace-normal">
-                    <RoleCell role={role} />
+                    <RoleCell role={role} finished={finished} />
                   </TableCell>
                 ))}
               </TableRow>
@@ -565,10 +576,12 @@ function CompactClubList({
   items,
   label,
   context,
+  finished = false,
 }: {
   items: ClubReportItem[];
   label: string;
   context?: OfficialCountContext;
+  finished?: boolean;
 }) {
   return (
     <ul className="divide-y rounded-lg border" aria-label={label}>
@@ -595,7 +608,7 @@ function CompactClubList({
               </summary>
               <div className="mt-3 space-y-3">
                 <OfficialReason club={item.club} context={context} />
-                <RoleList club={item.club} />
+                <RoleList club={item.club} finished={finished} />
                 <OtherCompletions club={item.club} />
                 <Actions item={item} />
               </div>
@@ -701,6 +714,7 @@ export function ClubReportList({
             items={sections.atGoal}
             label="Clubs that met goal 9"
             context={official}
+            finished
           />
         </Section>
       </div>
