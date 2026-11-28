@@ -11,6 +11,8 @@ import { AUDIT_ACTIONS } from "@/lib/audit";
 import type { ClubStatusRow } from "@/lib/club-status";
 import type { ListedClub } from "@/lib/clubs";
 import { loadLeaderView } from "@/lib/leader-scopes";
+import { formatAsOf } from "@/lib/official-count";
+import { dateKey } from "@/lib/training-rounds";
 
 import {
   createAdmin,
@@ -360,12 +362,15 @@ describe("GET /api/admin/clubs/reconciliation", () => {
       officerRole: "Club Secretary",
       reason: "Attended TLI Durban",
     });
+    // Toastmasters' figures are from three days ago: both of 1234's roles were trained since.
+    const asOf = dateKey(dayFromToday(-3));
     testState.clubList = async () => [
-      listed({}),
+      listed({ asOf }),
       listed({
         clubNumber: "777",
         clubName: "Quiet Club",
         officersTrained: { round1: 2, round2: 2 },
+        asOf,
       }),
     ];
 
@@ -377,13 +382,15 @@ describe("GET /api/admin/clubs/reconciliation", () => {
     expect(response.headers.get("content-disposition")).toContain("tli-reconciliation");
     const csv = await response.text();
     expect(csv).toContain(
-      '"Club number","Club name","District","Division","Area","TLI trained online","TLI trained in person","TLI total","Toastmasters count","Difference","Status"',
+      '"Club number","Club name","District","Division","Area","TLI trained online","TLI trained in person","TLI total","Toastmasters count","Toastmasters as of","Difference","Status","Reason"',
     );
     expect(csv).toContain(
-      '"1234","Speakers Corner","74","A","01","1","1","2","1","1","TLI higher — tell Toastmasters"',
+      `"1234","Speakers Corner","74","A","01","1","1","2","1","${asOf}","1","TLI higher — tell Toastmasters","Trained on TLI after Toastmasters' last update (${formatAsOf(asOf)})"`,
     );
     expect(csv).toContain('"777","Quiet Club","74","A","01"');
-    expect(csv).toContain('"0","0","0","2","2","Toastmasters higher"');
+    expect(csv).toContain(
+      `"0","0","0","2","${asOf}","2","Toastmasters higher","Trained elsewhere (in person or before TLI) — credit them on TLI"`,
+    );
 
     const people = await (
       await reconciliation(request(`/api/admin/clubs/reconciliation?round=${round.id}&view=people`))

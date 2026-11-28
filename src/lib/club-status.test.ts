@@ -5,12 +5,14 @@ import {
   clubStatusCsv,
   districtsToList,
   MAX_LISTED_DISTRICTS,
+  officialDifference,
   officialPeriodFor,
   officialTrainedCount,
   onlyClubs,
   outstandingOfficers,
   outstandingPeople,
   roleStatusLabel,
+  roleTrainedDates,
   summarizeClubStatus,
   trainedInPersonOnly,
   trainedRoleCounts,
@@ -174,6 +176,46 @@ describe("buildClubStatus", () => {
     expect(quiet.roles.every((item) => item.status === "not_registered")).toBe(true);
     // The listing's details win over the profile's.
     expect(rows[1].clubName).toBe("Speakers Corner TM");
+  });
+
+  test("carries Toastmasters' report date and explains a difference", () => {
+    const [row] = buildClubStatus({
+      completions: [
+        completion(),
+        completion({
+          userId: "u2",
+          name: "Cy",
+          officerRole: "Club Treasurer",
+          completedAt: new Date("2026-07-20T10:00:00Z"),
+        }),
+      ],
+      officers: [],
+      listedClubs: [
+        listed({
+          clubNumber: "1234",
+          asOf: "2026-07-15",
+          officersTrained: { round1: 1, round2: 0 },
+        }),
+      ],
+      round,
+    });
+    expect(row.officialAsOf).toBe("2026-07-15");
+    expect(roleTrainedDates(row)).toEqual([
+      new Date("2026-07-10T10:00:00Z"),
+      new Date("2026-07-20T10:00:00Z"),
+    ]);
+    expect(officialDifference(row, { audience: "leader", now: new Date("2026-07-21Z") })).toEqual({
+      kind: "trained_after_update",
+      text: "Trained on TLI after Toastmasters' last update (15 Jul)",
+    });
+    // A listing without a date (or no listing) gives null.
+    const [undated] = buildClubStatus({
+      completions: [],
+      officers: [],
+      listedClubs: [listed()],
+      round,
+    });
+    expect(undated.officialAsOf).toBeNull();
   });
 
   test("puts the clubs furthest from four first, then by name, the no-club bucket last", () => {

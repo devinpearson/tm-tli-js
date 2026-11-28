@@ -176,7 +176,33 @@ export type ListedClub = Club & {
   officersTrained: { round1: number | null; round2: number | null };
   /** The Toastmasters year the counts are for, e.g. "2026-2027"; null when not given. */
   fiscalYear: string | null;
+  /**
+   * The date Toastmasters' figures are from ("2026-11-25", the listing's `insights.as_of`): the
+   * report date, not when it was fetched. Null or absent when the listing didn't say.
+   */
+  asOf?: string | null;
 };
+
+/**
+ * A report date ("2026-11-25") from the reports API, or null when it isn't one. A timestamp
+ * ("2026-11-25T00:00:00.000Z") gives its date; anything else (empty, a number, an impossible date
+ * like "2026-02-30") gives null, so a bad value never breaks a listing.
+ */
+export function parseAsOf(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})(?:$|T)/.exec(value.trim());
+  if (!match) return null;
+  const [, year, month, day] = match;
+  const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+  if (
+    date.getUTCFullYear() !== Number(year) ||
+    date.getUTCMonth() !== Number(month) - 1 ||
+    date.getUTCDate() !== Number(day)
+  ) {
+    return null;
+  }
+  return `${year}-${month}-${day}`;
+}
 
 const looseCount = z
   .union([z.number(), z.string()])
@@ -210,15 +236,23 @@ const listResponseSchema = z.object({
       divisions: z.array(z.unknown()).nullish(),
       areas: z.array(z.unknown()).nullish(),
       clubs: z.array(z.unknown()).nullish(),
+      insights: z.unknown().optional(),
     })
     .nullish(),
 });
+
+/** `insights.as_of` from a listing's data, read loosely (insights can be any shape or missing). */
+function listingAsOf(insights: unknown): string | null {
+  if (!insights || typeof insights !== "object") return null;
+  return parseAsOf((insights as { as_of?: unknown }).as_of);
+}
 
 /**
  * The clubs in a GET /api/district/{d} (data.divisions[].areas[].clubs[]), /division/{div}
  * (data.areas[].clubs[]) or /area/{div}/{area} (data.clubs[]) response. Division and area come
  * from where a club sits in the listing (the club entries themselves often leave them null).
- * Malformed entries are skipped; a response that isn't a listing at all throws.
+ * Malformed entries are skipped; a response that isn't a listing at all throws. Every club carries
+ * the listing's report date (`data.insights.as_of`) as `asOf`.
  */
 export function parseClubListResponse(json: unknown, scope: ClubListScope): ListedClub[] {
   const parsed = listResponseSchema.safeParse(json);
@@ -227,6 +261,7 @@ export function parseClubListResponse(json: unknown, scope: ClubListScope): List
   }
   const data = parsed.data.data;
   const fiscalYear = parsed.data.fiscal_year ?? data.fiscal_year ?? null;
+  const asOf = listingAsOf(data.insights);
   const district = scope.district.trim();
   const clubs: ListedClub[] = [];
   const seen = new Set<string>();
@@ -255,6 +290,7 @@ export function parseClubListResponse(json: unknown, scope: ClubListScope): List
           round2: item.data.off_trained_round_2,
         },
         fiscalYear,
+        asOf,
       });
     }
   }

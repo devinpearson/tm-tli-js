@@ -20,6 +20,7 @@ import { z } from "zod";
 import { type ClubStatusRow, loadClubStatus, sortByRisk } from "@/lib/club-status";
 import { canonicalClubNumber } from "@/lib/clubs";
 import { holdsRole } from "@/lib/officer-roles";
+import { oldestAsOf } from "@/lib/official-count";
 import {
   type ClubPlace,
   defaultReportRound,
@@ -357,6 +358,7 @@ export async function loadScopedClubStatus(scopes: LeaderScopeFields[], round: R
       | "none",
     districts,
     unavailableDistricts,
+    asOf: oldestAsOf(results.map((result) => result.official.asOf)),
   };
   return { rows, official };
 }

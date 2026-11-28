@@ -10,6 +10,7 @@ import { ButtonLink } from "@/components/ui/button-link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { auth } from "@/lib/auth";
+import { formatCompletionDate } from "@/lib/completion-impact";
 import {
   computeCoursePercent,
   courseNextStepText,
@@ -193,7 +194,7 @@ function CourseCard({
   const { course, state, progress } = item;
   // One line on what's next: the completion date, where to start, or the next requirement.
   const nextStep = state.completedAt
-    ? `Completed on ${state.completedAt.toLocaleDateString(undefined, { dateStyle: "medium" })}`
+    ? `Completed on ${formatCompletionDate(state.completedAt)}`
     : courseNextStepText(course, lessonProgressMap, progress);
   return (
     <Card>

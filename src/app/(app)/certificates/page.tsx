@@ -7,6 +7,8 @@ import { ButtonLink, ExternalButtonLink } from "@/components/ui/button-link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { auth } from "@/lib/auth";
 import { formatCertificateDate, listCertificatesForUser } from "@/lib/certificates";
+import { completionImpact, completionImpactSummary } from "@/lib/completion-impact";
+import { getTimeZone, listRounds, roundForCompletion } from "@/lib/training-rounds";
 
 export const metadata: Metadata = {
   title: "Certificates | TLI Training",
@@ -16,7 +18,24 @@ export default async function CertificatesPage() {
   const session = await auth();
   if (!session?.user?.id) redirect("/login");
 
-  const certificates = await listCertificatesForUser(session.user.id);
+  const [certificates, rounds] = await Promise.all([
+    listCertificatesForUser(session.user.id),
+    listRounds(),
+  ]);
+  const timeZone = getTimeZone();
+  // What each officer-training completion counted for, from its snapshot (no live club total).
+  const countedFor = new Map(
+    certificates.map((certificate) => [
+      certificate.certificateCode,
+      completionImpactSummary(
+        completionImpact({
+          completion: certificate,
+          officerTraining: certificate.officerTraining === true,
+          round: roundForCompletion(rounds, certificate.completedAt, timeZone),
+        }),
+      ),
+    ]),
+  );
 
   return (
     <div className="space-y-6">
@@ -59,8 +78,14 @@ export default async function CertificatesPage() {
                   <CardTitle>{certificate.courseTitle}</CardTitle>
                   <CardDescription>
                     Completed {formatCertificateDate(certificate.completedAt)}
-                    {certificate.roundName ? ` · ${certificate.roundName}` : null}
+                    {/* A deleted course can't say whether it was officer training: show the round. */}
+                    {certificate.officerTraining === null && certificate.roundName
+                      ? ` · ${certificate.roundName}`
+                      : null}
                   </CardDescription>
+                  {countedFor.get(certificate.certificateCode) ? (
+                    <p className="text-sm">{countedFor.get(certificate.certificateCode)}</p>
+                  ) : null}
                 </CardHeader>
                 <CardContent className="flex flex-wrap items-center justify-between gap-3">
                   <p className="text-sm text-muted-foreground">

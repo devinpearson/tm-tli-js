@@ -1,6 +1,8 @@
 import { CheckCircle2, Flag } from "lucide-react";
 
+import { CompletionImpactNote } from "@/components/course/completion-impact";
 import { ButtonLink } from "@/components/ui/button-link";
+import type { ImpactMessage } from "@/lib/completion-impact";
 import type { OutstandingRequirement } from "@/lib/courses";
 
 /**
@@ -12,10 +14,13 @@ export function FinishCourseCard({
   courseSlug,
   courseComplete,
   outstanding,
+  impact = null,
 }: {
   courseSlug: string;
   courseComplete: boolean;
   outstanding: OutstandingRequirement[];
+  /** Once complete: what the completion counted for (officer training only). */
+  impact?: ImpactMessage | null;
 }) {
   const coursePath = `/courses/${courseSlug}`;
 
@@ -26,7 +31,12 @@ export function FinishCourseCard({
           <CheckCircle2 className="size-5 text-primary" aria-hidden="true" />
           You've completed this course.
         </p>
-        <ButtonLink href={coursePath} variant="outline" className="w-full md:w-auto">
+        <CompletionImpactNote message={impact} />
+        <ButtonLink
+          href={coursePath}
+          variant="outline"
+          className="h-auto min-h-11 w-full py-2 text-center whitespace-normal md:w-auto"
+        >
           See your completion and certificate
         </ButtonLink>
       </div>
@@ -46,7 +56,10 @@ export function FinishCourseCard({
         <p className="text-sm text-muted-foreground">
           Confirm the attestation to complete the course and get your certificate.
         </p>
-        <ButtonLink href={`${coursePath}#attestation`} className="w-full md:w-auto">
+        <ButtonLink
+          href={`${coursePath}#attestation`}
+          className="h-auto min-h-11 w-full py-2 text-center whitespace-normal md:w-auto"
+        >
           Confirm and finish
         </ButtonLink>
       </div>
@@ -61,7 +74,11 @@ export function FinishCourseCard({
           ? "One more thing to do before the course is complete."
           : `${outstanding.length} more things to do before the course is complete.`}
       </p>
-      <ButtonLink href={coursePath} variant="outline" className="w-full md:w-auto">
+      <ButtonLink
+        href={coursePath}
+        variant="outline"
+        className="h-auto min-h-11 w-full py-2 text-center whitespace-normal md:w-auto"
+      >
         See what's left
       </ButtonLink>
     </div>

@@ -7,6 +7,7 @@ import {
   clubListPath,
   createClubsClient,
   isClubNumberQuery,
+  parseAsOf,
   parseClubListResponse,
   parseClubResponse,
   parseSearchResponse,
@@ -347,6 +348,7 @@ const districtListing = {
       },
       { division: "0D", areas: [{ area: "0A", clubs: [] }] },
     ],
+    insights: { as_of: "2026-11-25", month: "November" },
   },
 };
 
@@ -374,6 +376,7 @@ describe("club lists", () => {
         status: "Active",
         officersTrained: { round1: 4, round2: 0 },
         fiscalYear: "2026-2027",
+        asOf: "2026-11-25",
       },
       expect.objectContaining({
         clubNumber: "2122",
@@ -388,12 +391,41 @@ describe("club lists", () => {
       { success: true, data: { areas: [{ area: "01", clubs: [listedClub("9", "Nine")] }] } },
       { district: "74", division: "D" },
     );
-    expect(division[0]).toMatchObject({ division: "D", area: "01", fiscalYear: null });
+    expect(division[0]).toMatchObject({
+      division: "D",
+      area: "01",
+      fiscalYear: null,
+      asOf: null,
+    });
     const area = parseClubListResponse(
       { success: true, data: { fiscal_year: "2026-2027", clubs: [listedClub("9", "Nine")] } },
       { district: "74", division: "D", area: "01" },
     );
     expect(area[0]).toMatchObject({ division: "D", area: "01", fiscalYear: "2026-2027" });
+  });
+
+  test("reads the report date from insights.as_of, defensively", () => {
+    const listing = (insights: unknown) =>
+      parseClubListResponse(
+        { success: true, data: { clubs: [listedClub("9", "Nine")], insights } },
+        { district: "74", division: "D", area: "01" },
+      )[0].asOf;
+    expect(listing({ as_of: "2026-11-27" })).toBe("2026-11-27");
+    expect(listing({ as_of: "2026-11-27T00:00:00.000Z" })).toBe("2026-11-27");
+    expect(listing({ as_of: "27 Nov" })).toBeNull();
+    expect(listing({ as_of: 20261127 })).toBeNull();
+    expect(listing("2026-11-27")).toBeNull();
+    expect(listing(null)).toBeNull();
+    expect(listing(undefined)).toBeNull();
+  });
+
+  test("parseAsOf keeps real calendar dates only", () => {
+    expect(parseAsOf(" 2026-11-25 ")).toBe("2026-11-25");
+    expect(parseAsOf("2026-02-30")).toBeNull();
+    expect(parseAsOf("2026-13-01")).toBeNull();
+    expect(parseAsOf("2026-11-25junk")).toBeNull();
+    expect(parseAsOf("")).toBeNull();
+    expect(parseAsOf(null)).toBeNull();
   });
 
   test("throws on a response that isn't a listing", () => {

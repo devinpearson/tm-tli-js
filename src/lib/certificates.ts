@@ -307,12 +307,24 @@ export async function listCertificatesForUser(userId: string) {
     prisma.courseCompletion.findMany({
       where: { userId },
       orderBy: { completedAt: "desc" },
-      select: { certificateCode: true, courseTitle: true, completedAt: true },
+      select: {
+        certificateCode: true,
+        courseTitle: true,
+        completedAt: true,
+        // What it counted for (src/lib/completion-impact.ts): the snapshot and the course kind.
+        officerRole: true,
+        additionalOfficerRoles: true,
+        clubNumber: true,
+        clubName: true,
+        course: { select: { officerTraining: true } },
+      },
     }),
     loadRounds(),
   ]);
-  return completions.map((completion) => ({
+  return completions.map(({ course, ...completion }) => ({
     ...completion,
+    /** Null when the course has since been deleted. */
+    officerTraining: course?.officerTraining ?? null,
     roundName: findRoundForDate(rounds, completion.completedAt)?.name ?? null,
   }));
 }

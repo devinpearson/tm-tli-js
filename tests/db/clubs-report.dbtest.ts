@@ -74,6 +74,7 @@ const listedQuiet: ListedClub = {
   status: "Active",
   officersTrained: { round1: 2, round2: 1 },
   fiscalYear: null,
+  asOf: "2026-11-25",
 };
 
 describe("GET /api/admin/clubs", () => {
@@ -90,7 +91,7 @@ describe("GET /api/admin/clubs", () => {
     const { status, body } = await report();
 
     expect(status).toBe(200);
-    expect(body.official.state).toBe("unavailable");
+    expect(body.official).toMatchObject({ state: "unavailable", asOf: null });
     expect(body.clubs).toHaveLength(1);
     const club = body.clubs[0] as ClubStatusRow;
     expect(club.clubNumber).toBe(CLUB);
@@ -115,9 +116,16 @@ describe("GET /api/admin/clubs", () => {
     const { body } = await report();
 
     expect(scopes).toEqual([{ district: "74" }]);
-    expect(body.official.state).toBe("ok");
+    expect(body.official).toMatchObject({ state: "ok", asOf: "2026-11-25" });
     expect(body.clubs.map((club: ClubStatusRow) => club.clubNumber)).toEqual(["777", CLUB]);
-    expect(body.clubs[0]).toMatchObject({ trainedCount: 0, needed: 4, listed: true });
+    expect(body.clubs[0]).toMatchObject({
+      trainedCount: 0,
+      needed: 4,
+      listed: true,
+      officialAsOf: "2026-11-25",
+    });
+    // Not in the listing, so Toastmasters has no count or date for it.
+    expect(body.clubs[1]).toMatchObject({ officialTrained: null, officialAsOf: null });
     expect(body.summary).toMatchObject({ clubs: 2, clubsAtRisk: 2, clubsWithNoneTrained: 1 });
 
     const filtered = await report("?division=B");

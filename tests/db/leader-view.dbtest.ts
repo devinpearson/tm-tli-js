@@ -29,6 +29,7 @@ function listed(clubNumber: string, clubName: string, division: string, area: st
     status: "Active",
     officersTrained: { round1: 1, round2: 2 },
     fiscalYear: null,
+    asOf: "2026-11-25",
   };
 }
 
@@ -113,7 +114,13 @@ describe("leader view", () => {
     expect(clubNumbers(view.rows)).toEqual(["1001", "1004"]);
     // At risk first: nobody trained at 1004.
     expect(view.rows.map((row) => row.clubNumber)).toEqual(["1004", "1001"]);
-    expect(view.rows[1]).toMatchObject({ trainedCount: 1, needed: 3, officialTrained: 2 });
+    expect(view.rows[1]).toMatchObject({
+      trainedCount: 1,
+      needed: 3,
+      officialTrained: 2,
+      officialAsOf: "2026-11-25",
+    });
+    expect(view.official).toMatchObject({ state: "ok", asOf: "2026-11-25" });
     expect(view.areas.map((item) => item.key)).toEqual(["D01"]);
 
     signIn(director);

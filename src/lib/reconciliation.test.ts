@@ -42,6 +42,7 @@ function listed(overrides: Partial<ListedClub> = {}): ListedClub {
     status: "Active",
     officersTrained: { round1: 1, round2: 0 },
     fiscalYear: "2026-2027",
+    asOf: "2026-07-20",
     ...overrides,
   };
 }
@@ -89,13 +90,22 @@ describe("buildReconciliation", () => {
       official: 1,
       difference: 1,
       status: "tli_higher",
+      officialAsOf: "2026-07-20",
+      reason: "Not yet reported to Toastmasters",
     });
-    expect(byClub.get("777")).toMatchObject({ total: 0, official: 3, difference: -3 });
-    expect(byClub.get("888")?.status).toBe("matches");
+    expect(byClub.get("777")).toMatchObject({
+      total: 0,
+      official: 3,
+      difference: -3,
+      reason: "Trained elsewhere (in person or before TLI) — credit them on TLI",
+    });
+    expect(byClub.get("888")).toMatchObject({ status: "matches", reason: null });
     expect(byClub.get("999")).toMatchObject({
       official: null,
+      officialAsOf: null,
       difference: null,
       status: "unknown",
+      reason: null,
     });
     expect(summarizeReconciliation([...byClub.values()])).toEqual({
       clubs: 4,
@@ -107,16 +117,35 @@ describe("buildReconciliation", () => {
   });
 });
 
+describe("buildReconciliation reasons", () => {
+  test("TLI higher because the roles were trained after Toastmasters' report date", () => {
+    const lagging = buildClubStatus({
+      completions: [completion()],
+      officers: [],
+      listedClubs: [listed({ asOf: "2026-07-08", officersTrained: { round1: 0, round2: 0 } })],
+      round,
+    });
+    const [row] = buildReconciliation(lagging, {
+      now: new Date("2026-07-12T08:00:00Z"),
+      timeZone: "Africa/Johannesburg",
+    });
+    expect(row.reason).toBe("Trained on TLI after Toastmasters' last update (8 Jul)");
+  });
+});
+
 describe("CSV", () => {
   test("the club sheet", () => {
     const csv = reconciliationCsv(rows, "Round 1");
     const lines = csv.replace(/^﻿/, "").trimEnd().split("\r\n");
     expect(lines[0]).toBe(RECONCILIATION_HEADERS.map((header) => `"${header}"`).join(","));
     expect(lines).toContain(
-      '"Round 1","1234","Speakers Corner","74","A","01","1","1","2","1","1","TLI higher — tell Toastmasters"',
+      '"Round 1","1234","Speakers Corner","74","A","01","1","1","2","1","2026-07-20","1","TLI higher — tell Toastmasters","Not yet reported to Toastmasters"',
     );
     // The difference has no sign (a leading "-" would be neutralised as text); the status says which way.
-    expect(csv).toContain('"Quiet","74","A","01","0","0","0","3","3","Toastmasters higher"');
+    expect(csv).toContain(
+      '"Quiet","74","A","01","0","0","0","3","2026-07-20","3","Toastmasters higher","Trained elsewhere',
+    );
+    expect(csv).toContain('"Old","74","A","01","0","0","0","","","","No Toastmasters count",""');
     expect(csv).not.toContain("Nobody");
   });
 

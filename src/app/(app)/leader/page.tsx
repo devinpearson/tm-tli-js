@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { type ClubReportItem, ClubReportList } from "@/components/admin/club-report";
+import { OfficialAsOf } from "@/components/admin/official-as-of";
 import { ExternalButtonLink } from "@/components/ui/button-link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -313,7 +314,13 @@ export default async function LeaderPage({
         </p>
       ) : null}
 
-      <ClubReportList items={items} invite={invite} />
+      <OfficialAsOf asOf={official.asOf} timeZone={timeZone} now={now} />
+
+      <ClubReportList
+        items={items}
+        invite={invite}
+        official={{ audience: "leader", timeZone, now }}
+      />
 
       <details className="rounded-lg border p-4 text-sm [&_li]:leading-relaxed">
         <summary className="cursor-pointer font-medium">How clubs are counted</summary>
@@ -330,7 +337,8 @@ export default async function LeaderPage({
           </li>
           <li>
             "Toastmasters says" is the club's officers-trained count in the official Toastmasters
-            reports. It counts training anywhere and lags by a day or more.
+            reports, with the date of the report. It counts training anywhere and lags by a day or
+            more; a line under the count says why the two differ.
           </li>
           <li>
             "Remind outstanding officers" emails the club's registered officers who haven't

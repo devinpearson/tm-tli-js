@@ -24,6 +24,7 @@ function listed(clubNumber: string, clubName: string): ListedClub {
     status: "Active",
     officersTrained: { round1: null, round2: null },
     fiscalYear: null,
+    asOf: "2026-11-25",
   };
 }
 
@@ -77,6 +78,7 @@ describe("loadRoundOverview", () => {
     expect(overview.daysLeft).toBe(40);
     expect(overview.endingSoon).toBe(false);
     expect(scopes).toEqual(["74"]);
+    expect(overview.official).toMatchObject({ state: "ok", asOf: "2026-11-25" });
     expect(overview.summary).toMatchObject({
       clubs: 3,
       clubScope: "all",
@@ -97,7 +99,7 @@ describe("loadRoundOverview", () => {
     const overview = await loadRoundOverview();
     if (overview.state !== "open") throw new Error("expected an open round");
     expect(overview.endingSoon).toBe(true);
-    expect(overview.official.state).toBe("unavailable");
+    expect(overview.official).toMatchObject({ state: "unavailable", asOf: null });
     expect(overview.summary).toMatchObject({
       clubs: 2,
       clubScope: "tli",

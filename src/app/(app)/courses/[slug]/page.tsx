@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { PreviewBanner } from "@/components/admin/course-editor/preview-banner";
 import { CertificateLink } from "@/components/certificates/certificate-link";
 import { AttestationForm } from "@/components/course/attestation-form";
+import { CompletionImpactNote } from "@/components/course/completion-impact";
 import { CourseOutline } from "@/components/course/course-outline";
 import { RetakeCard } from "@/components/course/retake-card";
 import { Badge } from "@/components/ui/badge";
@@ -10,6 +11,11 @@ import { ButtonLink } from "@/components/ui/button-link";
 import { Progress } from "@/components/ui/progress";
 import { requireAdmin } from "@/lib/admin";
 import { auth } from "@/lib/auth";
+import {
+  completionImpactMessage,
+  formatCompletionDate,
+  loadCompletionImpact,
+} from "@/lib/completion-impact";
 import { changedAfterCompletionLabel } from "@/lib/course-impact";
 import {
   flattenLessons,
@@ -62,8 +68,14 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
   // Completed stays completed: Completed and 100%, even if the course gained a lesson since.
   const state = getLearnerCourseState(course, courseProgress, lessonProgressMap);
   const { status, percent, completedAt } = state;
+  // What the completion counted for: the roles, the club and where the club stands now.
+  const impactMessage =
+    completedAt && !preview
+      ? completionImpactMessage(await loadCompletionImpact(session.user.id, course))
+      : null;
+  // Without a completion record to read, fall back to the round alone.
   const completedRound =
-    course.officerTraining && completedAt
+    course.officerTraining && completedAt && !impactMessage
       ? await getRoundForCompletion(new Date(completedAt))
       : null;
   const continueLesson = getContinueTarget(course, courseProgress, lessonProgressMap);
@@ -92,8 +104,9 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
         <p className="text-sm text-muted-foreground">
           Estimated {getEstimatedDurationLabel(course)} · {forWhomLabel(course.targetRoles)}
         </p>
-        {/* "Did it count?": which round this course counts for, or which round it counted for. */}
-        {course.officerTraining && !preview ? (
+        {/* "Did it count?": which round this course counts for. Once completed, what it counted
+            for is on the completion card (this line stays only without a completion record). */}
+        {course.officerTraining && !preview && !impactMessage ? (
           <p className="text-sm">
             {completedAt ? (
               completedRound ? (
@@ -163,12 +176,8 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
           {retakeRound ? <RetakeCard courseId={course.id} roundName={retakeRound} /> : null}
           {courseProgress?.completedAt ? (
             <div className="space-y-3 rounded-lg border border-primary/30 bg-primary/5 px-4 py-3 text-sm">
-              <p>
-                Completed on{" "}
-                {new Date(courseProgress.completedAt).toLocaleDateString(undefined, {
-                  dateStyle: "medium",
-                })}
-              </p>
+              <p>Completed on {formatCompletionDate(new Date(courseProgress.completedAt))}</p>
+              <CompletionImpactNote message={impactMessage} />
               <CertificateLink courseId={course.id} userId={session.user.id} className="w-full" />
             </div>
           ) : null}

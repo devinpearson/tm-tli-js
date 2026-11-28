@@ -546,7 +546,7 @@ Each club has notes for admins and its leaders, shown with past reminders as one
 (src/lib/club-notes.ts); learners never see them. Not yet: after a reload the history says how
 many officers were reminded, not who.
 
-### 7.3 Make the Toastmasters count trustworthy (S)
+### 7.3 Make the Toastmasters count trustworthy (S) — done 27 November 2026
 
 "Toastmasters says 3" beside "0/7 on TLI" (and the reverse) has no date and no explanation. Show
 when the Toastmasters data is from ("as of 25 Nov", from the reports API's data freshness) and a
@@ -554,13 +554,22 @@ one-line reason for a difference: trained in person and not credited, trained on
 Toastmasters' last update, or not yet reported to Toastmasters (link to the reconciliation list
 for admins).
 
-### 7.4 Say what a completion counted for (S)
+### 7.4 Say what a completion counted for (S) — done 27 November 2026
 
 After finishing, Nomsa sees "Counted as officer training for Round 2". She wants to know it counted
 for both her roles and what it did for the club: "Counted for Club Secretary and Club Treasurer ·
 Durban Umgeni is now 3 of 7, needs 1 more", with a link to My club. The same on the certificate
 list. The course page also shows "Completed on Nov 27, 2026" where the rest of the app writes
 "27 November 2026".
+
+Built (7.3 and 7.4): Toastmasters' counts show the date of its figures ("as of 27 Nov", from the
+reports API's insights.as_of), warn when they are more than 3 days old, and give a one-line reason
+when TLI and Toastmasters differ (src/lib/official-count.ts); the reconciliation CSV has both. A
+finished officer-training course says what it counted for: "Counted for Club Secretary and Club
+Treasurer in Round 2 · Durban Umgeni is now 3 of 7, needs 1 more" with a link to My club, and the
+certificate list gives the same in short (src/lib/completion-impact.ts). Learner dates read
+"27 November 2026". Not yet: certificates, their PDF and /verify still date and round a completion
+in UTC while club counting uses TLI_TIME_ZONE, so near midnight they can disagree.
 
 ### 7.5 Spend less mobile data (S–M)
 

@@ -18,6 +18,7 @@ import { ButtonLink, ExternalButtonLink } from "@/components/ui/button-link";
 import { Progress } from "@/components/ui/progress";
 import { requireAdmin } from "@/lib/admin";
 import { auth } from "@/lib/auth";
+import { completionImpactMessage, loadCompletionImpact } from "@/lib/completion-impact";
 import {
   flattenLessons,
   formatReadingTime,
@@ -96,6 +97,11 @@ export default async function LessonPage({
   const quiz =
     lessonData.type === "QUIZ" && !locked
       ? await getQuizStateFor(lessonData, preview ? null : session.user.id)
+      : null;
+  // The last lesson of a completed course says what the completion counted for.
+  const impact =
+    courseComplete && !nextLesson && !preview
+      ? completionImpactMessage(await loadCompletionImpact(session.user.id, course))
       : null;
   const isVideo = lessonData.type === "VIDEO";
   // What every video player gets: where to resume, and whether a save completing the lesson is
@@ -266,6 +272,7 @@ export default async function LessonPage({
             <FinishCourseCard
               courseSlug={course.slug}
               courseComplete={courseComplete}
+              impact={impact}
               outstanding={getOutstandingRequirements(course, lessonProgressMap, completed)}
             />
           ) : null}

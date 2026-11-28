@@ -19,10 +19,12 @@ import {
   type ClubStatusRow,
   type OfficerStatus,
   type OfficialListState,
+  officialDifference,
   type RoleStatus,
   roleStatusLabel,
 } from "@/lib/club-status";
 import { formatOfficerRoles } from "@/lib/officer-roles";
+import { type OfficialDifferenceKind, officialCountLabel } from "@/lib/official-count";
 import {
   CLUB_OFFICER_ROLES,
   type ClubOfficerRole,
@@ -223,6 +225,18 @@ export type ClubReportItem = {
 /** The registration link and message shared with clubs nobody has registered from. */
 export type ClubInvite = { url: string; message: string };
 
+/**
+ * How to word Toastmasters' count beside each club: who's reading (admins can credit training,
+ * leaders can't), the district's time zone, and optional links after a reason (admins: the
+ * reconciliation list for "Not yet reported", crediting for "Trained elsewhere").
+ */
+export type OfficialCountContext = {
+  audience: "admin" | "leader";
+  timeZone: string;
+  now?: Date;
+  links?: Partial<Record<OfficialDifferenceKind, { href: string; label: string }>>;
+};
+
 const ROLE_SHORT: Partial<Record<ClubOfficerRole, string>> = {
   "Club President": "President",
   "Vice President Education": "VPE",
@@ -265,15 +279,61 @@ function GoalBadge({ club }: { club: ClubStatusRow }) {
   );
 }
 
-function TrainedCount({ club }: { club: ClubStatusRow }) {
+function officialLabel(club: ClubStatusRow, context: OfficialCountContext | undefined) {
+  if (club.officialTrained === null) return null;
+  return officialCountLabel(
+    club.officialTrained,
+    club.officialAsOf,
+    context?.now,
+    context?.timeZone,
+  );
+}
+
+/** The one-line reason TLI and Toastmasters differ, with its link when there is one. */
+function OfficialReason({
+  club,
+  context,
+}: {
+  club: ClubStatusRow;
+  context: OfficialCountContext | undefined;
+}) {
+  if (!context) return null;
+  const difference = officialDifference(club, context);
+  if (!difference) return null;
+  const link = context.links?.[difference.kind];
+  return (
+    <p className="text-xs text-muted-foreground">
+      {difference.text}
+      {link ? (
+        <>
+          {" · "}
+          <a
+            href={link.href}
+            className="font-medium text-primary underline-offset-4 hover:underline"
+          >
+            {link.label}
+          </a>
+        </>
+      ) : null}
+    </p>
+  );
+}
+
+function TrainedCount({
+  club,
+  context,
+}: {
+  club: ClubStatusRow;
+  context: OfficialCountContext | undefined;
+}) {
+  const official = officialLabel(club, context);
   return (
     <div className="space-y-1">
       <p className="font-medium tabular-nums">
         {club.trainedCount}/{CLUB_OFFICER_ROLES.length} trained on TLI
       </p>
-      {club.officialTrained !== null ? (
-        <p className="text-xs text-muted-foreground">Toastmasters says {club.officialTrained}</p>
-      ) : null}
+      {official ? <p className="text-xs text-muted-foreground">{official}</p> : null}
+      <OfficialReason club={club} context={context} />
     </div>
   );
 }
@@ -358,7 +418,15 @@ function itemKey(item: ClubReportItem) {
 }
 
 /** Each club in full: a card per club on phones, one row per club in a table on wide screens. */
-function ClubTable({ items, caption }: { items: ClubReportItem[]; caption: string }) {
+function ClubTable({
+  items,
+  caption,
+  context,
+}: {
+  items: ClubReportItem[];
+  caption: string;
+  context?: OfficialCountContext;
+}) {
   return (
     <>
       <div className="space-y-3 lg:hidden">
@@ -372,7 +440,7 @@ function ClubTable({ items, caption }: { items: ClubReportItem[]; caption: strin
             </CardHeader>
             <CardContent className="space-y-3">
               <div className="flex flex-wrap items-start gap-3 text-sm">
-                <TrainedCount club={item.club} />
+                <TrainedCount club={item.club} context={context} />
                 <GoalBadge club={item.club} />
               </div>
               <RoleList club={item.club} />
@@ -414,7 +482,7 @@ function ClubTable({ items, caption }: { items: ClubReportItem[]; caption: strin
                   </div>
                 </TableHead>
                 <TableCell className="space-y-2 whitespace-normal">
-                  <TrainedCount club={item.club} />
+                  <TrainedCount club={item.club} context={context} />
                   <GoalBadge club={item.club} />
                 </TableCell>
                 {item.club.roles.map((role) => (
@@ -432,7 +500,15 @@ function ClubTable({ items, caption }: { items: ClubReportItem[]; caption: strin
 }
 
 /** One line per club (name, area, counts); its roles and follow-up only when opened. */
-function CompactClubList({ items, label }: { items: ClubReportItem[]; label: string }) {
+function CompactClubList({
+  items,
+  label,
+  context,
+}: {
+  items: ClubReportItem[];
+  label: string;
+  context?: OfficialCountContext;
+}) {
   return (
     <ul className="divide-y rounded-lg border" aria-label={label}>
       {items.map((item) => {
@@ -446,9 +522,7 @@ function CompactClubList({ items, label }: { items: ClubReportItem[]; label: str
                   {[
                     area,
                     `${item.club.trainedCount}/${CLUB_OFFICER_ROLES.length} on TLI`,
-                    item.club.officialTrained !== null
-                      ? `Toastmasters says ${item.club.officialTrained}`
-                      : null,
+                    officialLabel(item.club, context),
                     item.notes?.entries.length
                       ? `${item.notes.entries.length} follow-up${item.notes.entries.length === 1 ? "" : "s"}`
                       : null,
@@ -458,6 +532,7 @@ function CompactClubList({ items, label }: { items: ClubReportItem[]; label: str
                 </span>
               </summary>
               <div className="mt-3 space-y-3">
+                <OfficialReason club={item.club} context={context} />
                 <RoleList club={item.club} />
                 <OtherCompletions club={item.club} />
                 <Actions item={item} />
@@ -509,10 +584,13 @@ function plural(count: number, one: string, many: string) {
 export function ClubReportList({
   items,
   invite,
+  official,
 }: {
   items: ClubReportItem[];
   /** The registration link and message for clubs with nobody on TLI. */
   invite?: ClubInvite | null;
+  /** How to word Toastmasters' count and the reason for a difference beside each club. */
+  official?: OfficialCountContext;
 }) {
   if (items.length === 0) {
     return (
@@ -537,6 +615,7 @@ export function ClubReportList({
         <ClubTable
           items={sections.actNow}
           caption="Clubs to act on now, closest to the goal first: officer training status per role"
+          context={official}
         />
       </Section>
 
@@ -546,7 +625,7 @@ export function ClubReportList({
         count={sections.atGoal.length}
         description={`${OFFICERS_TRAINED_GOAL} or more of the 7 roles trained this round. Open a club to see who's left.`}
       >
-        <CompactClubList items={sections.atGoal} label="Clubs at the goal" />
+        <CompactClubList items={sections.atGoal} label="Clubs at the goal" context={official} />
       </Section>
 
       <Section
@@ -576,7 +655,11 @@ export function ClubReportList({
             />
           </div>
         ) : null}
-        <CompactClubList items={sections.nobodyYet} label="Clubs with nobody on TLI yet" />
+        <CompactClubList
+          items={sections.nobodyYet}
+          label="Clubs with nobody on TLI yet"
+          context={official}
+        />
       </Section>
 
       <Section
@@ -588,6 +671,7 @@ export function ClubReportList({
         <ClubTable
           items={sections.other}
           caption="Other clubs: officer training status per club and role"
+          context={official}
         />
       </Section>
     </div>

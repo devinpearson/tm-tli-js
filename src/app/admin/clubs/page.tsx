@@ -8,6 +8,7 @@ import {
   ClubReportSummary,
   OfficialListNotice,
 } from "@/components/admin/club-report";
+import { OfficialAsOf } from "@/components/admin/official-as-of";
 import { ButtonLink, ExternalButtonLink } from "@/components/ui/button-link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireAdmin } from "@/lib/admin";
@@ -150,8 +151,11 @@ export default async function AdminClubsPage({
           </li>
           <li>
             "Toastmasters says" is the club's officers-trained count in the official Toastmasters
-            reports for the matching training period. It can differ: it counts training anywhere,
-            and it lags by a day or more.
+            reports for the matching training period, with the date of the report it comes from. It
+            can differ: it counts training anywhere, and it lags by a day or more. A line under the
+            count says why: trained on TLI after Toastmasters' last update (it should catch up), not
+            yet reported to Toastmasters (submit them from the reconciliation list), or trained
+            elsewhere (credit them on TLI).
           </li>
           <li>
             "Trained (in person)" means an admin credited the officer with training done outside
@@ -204,7 +208,26 @@ export default async function AdminClubsPage({
       </Card>
       <ClubReportSummary {...summarizeClubStatus(visible)} />
       <OfficialListNotice official={official} />
-      <ClubReportList items={items} invite={invite} />
+      <OfficialAsOf asOf={official.asOf} timeZone={timeZone} now={now} />
+      <ClubReportList
+        items={items}
+        invite={invite}
+        official={{
+          audience: "admin",
+          timeZone,
+          now,
+          links: {
+            not_reported: {
+              href: `/api/admin/clubs/reconciliation?${reconciliationParams.toString()}`,
+              label: "Reconciliation CSV",
+            },
+            trained_elsewhere: {
+              href: "/admin/clubs/attendance",
+              label: "Credit an attendance list",
+            },
+          },
+        }}
+      />
     </div>
   );
 }

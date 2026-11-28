@@ -4,14 +4,15 @@
  * - The club sheet: one row per club with the roles TLI counts as trained, split into online
  *   (at least one person in the role finished an officer-training course) and in person (only
  *   training credits), the total, Toastmasters' own count for the matching period, the
- *   difference and what to do about it.
+ *   difference, the date Toastmasters' count is from and a one-line reason for a difference
+ *   (explainOfficialDifference in src/lib/official-count.ts).
  * - The people sheet: one row per trained club officer, with member number and how they were
  *   trained, so the district can submit them to Toastmasters.
  *
  * Built from the Clubs report's rows (buildClubStatus), so the numbers are the same everywhere.
  */
 
-import { type ClubStatusRow, trainedRoleCounts } from "@/lib/club-status";
+import { type ClubStatusRow, officialDifference, trainedRoleCounts } from "@/lib/club-status";
 import { csvDocument } from "@/lib/csv";
 import {
   DEFAULT_TIME_ZONE,
@@ -39,9 +40,13 @@ export type ReconciliationRow = {
   trainedInPerson: number;
   total: number;
   official: number | null;
+  /** The date Toastmasters' count is from ("2026-11-25"); null when unknown. */
+  officialAsOf: string | null;
   /** TLI total minus Toastmasters' count; null when Toastmasters' count isn't known. */
   difference: number | null;
   status: ReconciliationStatus;
+  /** Why the counts differ, in one line; null when they match or Toastmasters' isn't known. */
+  reason: string | null;
 };
 
 export function reconciliationStatus(total: number, official: number | null): ReconciliationStatus {
@@ -51,7 +56,10 @@ export function reconciliationStatus(total: number, official: number | null): Re
 }
 
 /** One row per club (the "No club given" bucket is left out), in the report's order. */
-export function buildReconciliation(rows: ClubStatusRow[]): ReconciliationRow[] {
+export function buildReconciliation(
+  rows: ClubStatusRow[],
+  options: { now?: Date; timeZone?: string } = {},
+): ReconciliationRow[] {
   return rows.flatMap((row) => {
     if (!row.clubNumber) return [];
     const counts = trainedRoleCounts(row);
@@ -67,8 +75,10 @@ export function buildReconciliation(rows: ClubStatusRow[]): ReconciliationRow[] 
         trainedInPerson: counts.inPerson,
         total: counts.total,
         official,
+        officialAsOf: official === null ? null : (row.officialAsOf ?? null),
         difference: official === null ? null : counts.total - official,
         status: reconciliationStatus(counts.total, official),
+        reason: officialDifference(row, { audience: "admin", ...options })?.text ?? null,
       },
     ];
   });
@@ -97,19 +107,25 @@ export const RECONCILIATION_HEADERS = [
   "TLI trained in person",
   "TLI total",
   "Toastmasters count",
+  "Toastmasters as of",
   "Difference",
   "Status",
+  "Reason",
 ] as const;
 
 /**
  * The club sheet as a CSV document (with BOM and CRLF line ends). "Difference" is how many apart
  * the counts are, without a sign (csvCell would neutralise "-2" as text); "Status" says which is
- * higher.
+ * higher and "Reason" why. "Toastmasters as of" is the report date of Toastmasters' count.
  */
-export function reconciliationCsv(rows: ClubStatusRow[], roundName: string): string {
+export function reconciliationCsv(
+  rows: ClubStatusRow[],
+  roundName: string,
+  options: { now?: Date; timeZone?: string } = {},
+): string {
   return csvDocument(
     RECONCILIATION_HEADERS,
-    buildReconciliation(rows).map((row) => [
+    buildReconciliation(rows, options).map((row) => [
       roundName,
       row.clubNumber,
       row.clubName,
@@ -120,8 +136,10 @@ export function reconciliationCsv(rows: ClubStatusRow[], roundName: string): str
       row.trainedInPerson,
       row.total,
       row.official,
+      row.officialAsOf,
       row.difference === null ? null : Math.abs(row.difference),
       RECONCILIATION_STATUS_LABELS[row.status],
+      row.reason,
     ]),
   );
 }

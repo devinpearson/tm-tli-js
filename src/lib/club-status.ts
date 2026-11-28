@@ -27,6 +27,11 @@ import { canonicalClubNumber, type ListedClub, listClubs } from "@/lib/clubs";
 import { csvCell } from "@/lib/csv";
 import { logger } from "@/lib/logger";
 import { formatOfficerRoles } from "@/lib/officer-roles";
+import {
+  explainOfficialDifference,
+  type OfficialDifference,
+  oldestAsOf,
+} from "@/lib/official-count";
 import { loadRoundCredits } from "@/lib/training-credits";
 import {
   buildClubReport,
@@ -107,6 +112,8 @@ export type ClubStatusRow = {
   meetsGoal: boolean;
   /** Toastmasters' own count of officers trained for the matching period, when known. */
   officialTrained: number | null;
+  /** The date Toastmasters' count is from ("2026-11-25"); null or absent when unknown. */
+  officialAsOf?: string | null;
   /** The club is in the reports API's list for its district. */
   listed: boolean;
   /** Completions by people whose role isn't a club officer role; they don't count. */
@@ -136,6 +143,35 @@ export function trainedRoleCounts(row: Pick<ClubStatusRow, "roles">): {
   const trained = row.roles.filter((role) => role.status === "trained");
   const inPerson = trained.filter(trainedInPersonOnly).length;
   return { online: trained.length - inPerson, inPerson, total: trained.length };
+}
+
+/**
+ * When each trained role at a club was trained: per role, the earliest of its trained people's
+ * latest completion or credit in the round. Feeds explainOfficialDifference.
+ */
+export function roleTrainedDates(row: Pick<ClubStatusRow, "roles">): Date[] {
+  return row.roles.flatMap((role) => {
+    if (role.status !== "trained" || role.trained.length === 0) return [];
+    const times = role.trained.map((person) => person.lastCompletedAt.getTime());
+    return [new Date(Math.min(...times))];
+  });
+}
+
+/**
+ * The one-line reason a club's TLI and Toastmasters counts differ (src/lib/official-count.ts),
+ * or null when they agree or Toastmasters' count isn't known.
+ */
+export function officialDifference(
+  row: Pick<ClubStatusRow, "roles" | "trainedCount" | "officialTrained" | "officialAsOf">,
+  options: { audience: "admin" | "leader"; now?: Date; timeZone?: string },
+): OfficialDifference | null {
+  return explainOfficialDifference({
+    tliTrained: row.trainedCount,
+    official: row.officialTrained,
+    asOf: row.officialAsOf ?? null,
+    trainedAt: roleTrainedDates(row),
+    ...options,
+  });
 }
 
 // --- Toastmasters' own counts ----------------------------------------------------------------
@@ -270,6 +306,7 @@ export function buildClubStatus(input: {
       needed: hasClub ? Math.max(0, OFFICERS_TRAINED_GOAL - trainedCount) : 0,
       meetsGoal: hasClub && trainedCount >= OFFICERS_TRAINED_GOAL,
       officialTrained: listed ? officialTrainedCount(listed, input.round) : null,
+      officialAsOf: listed?.asOf ?? null,
       listed: Boolean(listed),
       otherCompletions: reportRow?.otherCompletions ?? [],
     });
@@ -428,6 +465,11 @@ export type OfficialListState = {
   state: "ok" | "unavailable" | "none";
   districts: string[];
   unavailableDistricts: string[];
+  /**
+   * The date Toastmasters' figures are from ("2026-11-25"): the oldest of the listed districts'
+   * report dates; null when none was listed or the API didn't say.
+   */
+  asOf: string | null;
 };
 
 export type ClubStatusQuery = {
@@ -514,7 +556,7 @@ async function loadListedClubs(districts: string[]) {
       });
     }
   });
-  return { clubs, unavailableDistricts };
+  return { clubs, unavailableDistricts, asOf: oldestAsOf(clubs.map((club) => club.asOf)) };
 }
 
 /**
@@ -533,9 +575,13 @@ export async function loadClubStatus(query: ClubStatusQuery): Promise<ClubStatus
 
   const districts =
     query.includeListed === false ? [] : districtsToList(query.filters, officers, completions);
-  const { clubs: listedClubs, unavailableDistricts } = districts.length
+  const {
+    clubs: listedClubs,
+    unavailableDistricts,
+    asOf,
+  } = districts.length
     ? await loadListedClubs(districts)
-    : { clubs: [], unavailableDistricts: [] };
+    : { clubs: [], unavailableDistricts: [], asOf: null };
 
   let rows = buildClubStatus({ completions, officers, listedClubs, round: query.round });
   if (query.clubNumbers) rows = onlyClubs(rows, query.clubNumbers);
@@ -547,6 +593,7 @@ export async function loadClubStatus(query: ClubStatusQuery): Promise<ClubStatus
       state: districts.length === 0 ? "none" : unavailableDistricts.length ? "unavailable" : "ok",
       districts,
       unavailableDistricts,
+      asOf,
     },
   };
 }
@@ -561,7 +608,12 @@ export async function loadClubStatusReport(roundId?: string | null) {
   const round =
     rounds.find((item) => item.id === roundId) ?? defaultReportRound(rounds, new Date(), timeZone);
   if (!round) {
-    const official: OfficialListState = { state: "none", districts: [], unavailableDistricts: [] };
+    const official: OfficialListState = {
+      state: "none",
+      districts: [],
+      unavailableDistricts: [],
+      asOf: null,
+    };
     return { rounds, round: null, timeZone, rows: [] as ClubStatusRow[], official };
   }
   const { rows, official } = await loadClubStatus({ round });

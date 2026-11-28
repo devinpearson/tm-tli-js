@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { OfficialAsOf } from "@/components/admin/official-as-of";
 import { ButtonLink } from "@/components/ui/button-link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { areaLabel } from "@/lib/club-sections";
@@ -97,7 +98,7 @@ export async function OverviewCurrentRound() {
     );
   }
 
-  const { round, daysLeft, endingSoon, summary } = overview;
+  const { round, daysLeft, endingSoon, summary, official, timeZone } = overview;
   const ofClubs =
     summary.clubScope === "all"
       ? `of ${plural(summary.clubs, "club")}`
@@ -140,6 +141,10 @@ export async function OverviewCurrentRound() {
             />
           </div>
         </div>
+
+        {summary.clubScope === "all" ? (
+          <OfficialAsOf asOf={official.asOf} timeZone={timeZone} what="club list and counts" />
+        ) : null}
 
         {summary.clubScope === "tli" && summary.clubs > 0 ? (
           <p className="text-xs text-muted-foreground">

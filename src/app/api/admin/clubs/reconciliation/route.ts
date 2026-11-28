@@ -35,7 +35,7 @@ export async function GET(request: Request) {
   const people = searchParams.get("view") === "people";
   const body = people
     ? reconciliationPeopleCsv(rows, round.name, timeZone)
-    : reconciliationCsv(rows, round.name);
+    : reconciliationCsv(rows, round.name, { timeZone });
   const filename = csvFilename(
     people ? "tli-trained-officers" : "tli-reconciliation",
     round.name,
