@@ -27,9 +27,16 @@ const completion = {
 };
 
 describe("formatCertificateDate", () => {
-  test("uses the UTC calendar day", () => {
-    expect(formatCertificateDate(new Date("2026-11-26T23:59:59Z"))).toBe("26 November 2026");
-    expect(formatCertificateDate(new Date("2026-01-01T00:00:00Z"))).toBe("1 January 2026");
+  test("the calendar day in the given time zone (UTC without TLI_TIME_ZONE)", () => {
+    expect(formatCertificateDate(new Date("2026-11-26T23:59:59Z"), "UTC")).toBe("26 November 2026");
+    expect(formatCertificateDate(new Date("2026-01-01T00:00:00Z"), "UTC")).toBe("1 January 2026");
+  });
+
+  test("just after midnight in Johannesburg is that day, not the day before in UTC", () => {
+    // 00:30 on 27 November in Johannesburg (UTC+2) is still 26 November in UTC.
+    const instant = new Date("2026-11-26T22:30:00Z");
+    expect(formatCertificateDate(instant, "Africa/Johannesburg")).toBe("27 November 2026");
+    expect(formatCertificateDate(instant, "UTC")).toBe("26 November 2026");
   });
 });
 
@@ -46,6 +53,17 @@ describe("findRoundForDate", () => {
     expect(findRoundForDate(rounds, new Date("2026-08-31T23:59:59Z"))?.name).toBe(
       "Round 1 2026-27",
     );
+  });
+
+  test("the round boundary follows the district's time zone, as club counting does", () => {
+    // 00:30 on 1 September in Johannesburg: Round 1 has ended there, though it's 31 August in UTC.
+    const instant = new Date("2026-08-31T22:30:00Z");
+    expect(findRoundForDate(rounds, instant, "UTC")?.name).toBe("Round 1 2026-27");
+    expect(findRoundForDate(rounds, instant, "Africa/Johannesburg")).toBeNull();
+    // 00:30 on 1 November there: Round 2 has begun.
+    expect(
+      findRoundForDate(rounds, new Date("2026-10-31T22:30:00Z"), "Africa/Johannesburg")?.name,
+    ).toBe("Round 2 2026-27");
   });
 
   test("returns null between rounds", () => {

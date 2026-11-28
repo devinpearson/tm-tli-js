@@ -568,8 +568,8 @@ when TLI and Toastmasters differ (src/lib/official-count.ts); the reconciliation
 finished officer-training course says what it counted for: "Counted for Club Secretary and Club
 Treasurer in Round 2 · Durban Umgeni is now 3 of 7, needs 1 more" with a link to My club, and the
 certificate list gives the same in short (src/lib/completion-impact.ts). Learner dates read
-"27 November 2026". Not yet: certificates, their PDF and /verify still date and round a completion
-in UTC while club counting uses TLI_TIME_ZONE, so near midnight they can disagree.
+"27 November 2026". Certificates, their PDF and /verify now date and round a completion in
+TLI_TIME_ZONE too (fixed 28 November 2026 with 7.9), so they agree with club counting near midnight.
 
 ### 7.5 Spend less mobile data (S–M) — done 28 November 2026
 
@@ -632,11 +632,19 @@ the other already chosen and previewed. Clubs where two people hold one office l
 their registration dates and links to their pages. Flagged rows carry a "Possible duplicate" or
 "Shares an office" badge.
 
-### 7.9 Small things
+### 7.9 Small things — done 28 November 2026
 
 - With five bottom-nav items "Certificates" is cut to "Certifi…"; use a shorter label.
 - The course page's estimated time ("4 minutes") differs from the time the admin set (20 minutes)
   with no hint which one is shown.
+
+Built: with five items the bottom bar says "Certs" (its accessible name stays "Certificates"). The
+course page says where its time comes from ("Estimated 4 minutes (from the lessons' lengths)"), and
+the editor's estimated-time field says what learners see instead ("Not shown: learners see 4
+minutes, the total of the lessons' lengths…"). Also: certificates, the PDF and /verify now use the
+district's time zone for the completion date and round (formatCertificateDate, findRoundForDate),
+so a course finished at 00:30 in Johannesburg is dated that day and counts for the round that day
+is in, as club counting already did.
 
 ## Suggested order
 

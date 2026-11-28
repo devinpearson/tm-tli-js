@@ -2,35 +2,40 @@ import type { CourseCompletion, TrainingRound } from "@prisma/client";
 import { PDFDocument, type PDFFont, type PDFPage, rgb, StandardFonts } from "pdf-lib";
 
 import { normalizeCertificateCode } from "@/lib/completions";
+import { dateKey, getTimeZone, localDateKey } from "@/lib/training-rounds";
 
 export const CERTIFICATE_ISSUER = "Toastmasters Leadership Institute";
 
 type RoundLike = Pick<TrainingRound, "name" | "startsOn" | "endsOn">;
 
-/** "26 November 2026", read in UTC so every page, the PDF and the round lookup agree on the day. */
-export function formatCertificateDate(date: Date): string {
+/**
+ * "26 November 2026": the day the course was finished in the district's time zone (TLI_TIME_ZONE),
+ * the same day club counting and the round lookup use, so a course finished just after midnight
+ * in Johannesburg isn't dated the day before. Every page, the PDF and /verify call this.
+ */
+export function formatCertificateDate(date: Date, timeZone: string = getTimeZone()): string {
   return new Intl.DateTimeFormat("en-GB", {
     day: "numeric",
     month: "long",
     year: "numeric",
-    timeZone: "UTC",
+    timeZone,
   }).format(date);
 }
 
-/** The UTC calendar day of a timestamp, as YYYY-MM-DD (sortable as a string). */
-function utcDay(date: Date): string {
-  return date.toISOString().slice(0, 10);
-}
-
 /**
- * The training round whose first and last days (inclusive, UTC calendar dates) contain `date`.
- * If rounds overlap, the one that started latest wins. Null when no round contains it.
+ * The training round whose first and last days (inclusive calendar dates) contain the day `date`
+ * falls on in the district's time zone, as club counting decides it (roundForCompletion). If
+ * rounds overlap, the one that started latest wins. Null when no round contains it.
  */
-export function findRoundForDate<R extends RoundLike>(rounds: readonly R[], date: Date): R | null {
-  const day = utcDay(date);
+export function findRoundForDate<R extends RoundLike>(
+  rounds: readonly R[],
+  date: Date,
+  timeZone: string = getTimeZone(),
+): R | null {
+  const day = localDateKey(date, timeZone);
   let match: R | null = null;
   for (const round of rounds) {
-    if (utcDay(round.startsOn) <= day && day <= utcDay(round.endsOn)) {
+    if (dateKey(round.startsOn) <= day && day <= dateKey(round.endsOn)) {
       if (!match || round.startsOn > match.startsOn) match = round;
     }
   }

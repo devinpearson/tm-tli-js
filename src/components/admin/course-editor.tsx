@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import { formatEstimatedDuration, getLessonEstimateSeconds } from "@/lib/courses";
 import { lessonSetupProblem } from "@/lib/lesson-setup";
 
 import { CourseSettingsSection } from "./course-editor/course-settings";
@@ -37,6 +38,12 @@ export function CourseEditor({
   const [settings, setSettings] = useState(initialSettings);
   const [modules, setModules] = useState(initialModules);
 
+  // What learners see as the course's time while lessons have lengths (backlog 7.9).
+  const lessonsSeconds = modules
+    .flatMap((item) => item.lessons)
+    .reduce((sum, lesson) => sum + getLessonEstimateSeconds(lesson), 0);
+  const lessonsEstimate = lessonsSeconds > 0 ? formatEstimatedDuration(lessonsSeconds) : null;
+
   const lessonProblems = modules
     .flatMap((item) => item.lessons)
     .filter((lesson) => lessonSetupProblem(lesson) !== null).length;
@@ -46,6 +53,7 @@ export function CourseEditor({
       <CourseSettingsSection
         initial={initialSettings}
         lessonProblems={lessonProblems}
+        lessonsEstimate={lessonsEstimate}
         timeZone={timeZone}
         onSaved={setSettings}
       />

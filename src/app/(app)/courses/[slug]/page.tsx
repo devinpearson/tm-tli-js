@@ -18,6 +18,8 @@ import {
 } from "@/lib/completion-impact";
 import { changedAfterCompletionLabel } from "@/lib/course-impact";
 import {
+  ESTIMATE_SOURCE_NOTES,
+  estimatedDurationSource,
   flattenLessons,
   formatStatus,
   getContinueTarget,
@@ -106,6 +108,9 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
         {course.objectives ? <p className="text-muted-foreground">{course.objectives}</p> : null}
         <p className="text-sm text-muted-foreground">
           Estimated {getEstimatedDurationLabel(course)}
+          {estimatedDurationSource(course) === "none"
+            ? null
+            : ` (${ESTIMATE_SOURCE_NOTES[estimatedDurationSource(course)]})`}
           {videoTotal ? ` · ${videoTotal}` : null} · {forWhomLabel(course.targetRoles)}
         </p>
         {/* "Did it count?": which round this course counts for. Once completed, what it counted

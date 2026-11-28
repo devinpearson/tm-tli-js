@@ -27,7 +27,8 @@ the database.
   `app.env` holds plain settings (optional; the app has defaults). Values set in compose's
   `environment:` would override it, so these stay out of compose:
   - `TLI_TIME_ZONE` (default `UTC`): the IANA time zone that decides which training round a
-    completion falls in. Set it to the district's, for example `Africa/Johannesburg`.
+    completion falls in and the date on its certificate. Set it to the district's, for example
+    `Africa/Johannesburg`.
   - `TM_API_URL` (default `https://tm-api.devinpearson.me`): the Toastmasters reports API used to
     look clubs up. The app needs outbound HTTPS to it; when it can't be reached, club search falls
     back to typing the club number, saved without a name, division or area.

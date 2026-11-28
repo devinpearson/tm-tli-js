@@ -6,6 +6,7 @@ import {
   computeCoursePercent,
   countWords,
   courseNextStepText,
+  estimatedDurationSource,
   evaluateCourseCompletion,
   flattenLessons,
   formatEstimatedDuration,
@@ -527,5 +528,37 @@ describe("what's left", () => {
     ]);
     expect(courseNextStepText(all, done, courseProgress())).toBe("Next: Confirm the attestation");
     expect(courseNextStepText(all, done, courseProgress({ completedAt: now }))).toBe("");
+  });
+});
+
+describe("estimatedDurationSource", () => {
+  const lesson = (
+    type: "VIDEO" | "READING" | "QUIZ",
+    durationSeconds = 0,
+    body: string | null = null,
+  ) => ({
+    type,
+    durationSeconds,
+    body,
+  });
+
+  test("the lessons' lengths when any lesson has one", () => {
+    expect(
+      estimatedDurationSource({
+        estimatedMinutes: 20,
+        modules: [{ lessons: [lesson("VIDEO", 240)] }],
+      }),
+    ).toBe("lessons");
+    // A quiz always has an estimate.
+    expect(
+      estimatedDurationSource({ estimatedMinutes: 20, modules: [{ lessons: [lesson("QUIZ")] }] }),
+    ).toBe("lessons");
+  });
+
+  test("the course's estimate while no lesson has a length", () => {
+    expect(
+      estimatedDurationSource({ estimatedMinutes: 20, modules: [{ lessons: [lesson("VIDEO")] }] }),
+    ).toBe("course");
+    expect(estimatedDurationSource({ estimatedMinutes: 0, modules: [] })).toBe("none");
   });
 });

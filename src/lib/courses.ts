@@ -205,6 +205,33 @@ export function formatEstimatedDuration(seconds: number): string {
   return `${mins} minute${mins === 1 ? "" : "s"}`;
 }
 
+/** Where the course's estimated time comes from (backlog 7.9). */
+export type EstimateSource = "lessons" | "course" | "none";
+
+/**
+ * "lessons" when the lessons have lengths (video length, reading time, a few minutes per quiz):
+ * learners then see their total. "course" when they don't and the course's own estimate is shown;
+ * "none" when neither is set.
+ */
+export function estimatedDurationSource(
+  course: Pick<Course, "estimatedMinutes"> & {
+    modules: { lessons: Pick<Lesson, "type" | "durationSeconds" | "body">[] }[];
+  },
+): EstimateSource {
+  const seconds = course.modules
+    .flatMap((module) => module.lessons)
+    .reduce((sum, lesson) => sum + getLessonEstimateSeconds(lesson), 0);
+  if (seconds > 0) return "lessons";
+  return course.estimatedMinutes > 0 ? "course" : "none";
+}
+
+/** The note after "Estimated 4 minutes" on the course page. */
+export const ESTIMATE_SOURCE_NOTES: Record<EstimateSource, string> = {
+  lessons: "from the lessons' lengths",
+  course: "the course's estimate",
+  none: "",
+};
+
 export function getEstimatedDurationLabel(course: CourseWithContent): string {
   const seconds = getCourseDurationSeconds(course);
   if (seconds > 0) return formatEstimatedDuration(seconds);

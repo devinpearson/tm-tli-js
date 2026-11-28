@@ -61,6 +61,7 @@ function toNumber(value: string): number | null {
 export function CourseSettingsSection({
   initial,
   lessonProblems,
+  lessonsEstimate = null,
   timeZone,
   onSaved,
 }: {
@@ -69,6 +70,8 @@ export function CourseSettingsSection({
   timeZone: string;
   /** Lessons learners couldn't complete yet (no video or duration, no text, no valid questions). */
   lessonProblems: number;
+  /** The lessons' total ("4 minutes"), which learners see instead of the estimate; null if none. */
+  lessonsEstimate?: string | null;
   onSaved: (settings: CourseSettings) => void;
 }) {
   const router = useRouter();
@@ -255,8 +258,9 @@ export function CourseSettingsSection({
             onKeyDown={leaveOnEnter}
           />
           <Hint>
-            Only shown while lessons have no durations. Once lesson durations are filled in,
-            learners see the total of those instead.
+            {lessonsEstimate
+              ? `Not shown: learners see ${lessonsEstimate}, the total of the lessons' lengths (video length, reading time and a few minutes per quiz). This number is used only while no lesson has a length.`
+              : "Learners see this until lessons have lengths; then they see the total of those instead."}
           </Hint>
         </div>
         <div className="space-y-2">
