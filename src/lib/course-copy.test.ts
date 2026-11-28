@@ -97,6 +97,8 @@ function sourceCourse(): SourceCourse {
     id: "c1",
     title: "Club Officer Essentials",
     slug: "club-officer-essentials",
+    announcedAt: null,
+    announcedByName: null,
     objectives: "Lead well",
     estimatedMinutes: 45,
     published: true,
@@ -167,6 +169,8 @@ describe("planModuleCopy", () => {
 describe("planCourseCopy", () => {
   test("keeps the settings, starts unpublished without a schedule and points back", () => {
     const plan = planCourseCopy(sourceCourse(), { title: "Essentials 2027", slug: "e-2027" });
+    // A duplicate isn't announced (backlog 9.6).
+    expect(plan).not.toHaveProperty("announcedAt");
     expect(plan).toMatchObject({
       title: "Essentials 2027",
       slug: "e-2027",

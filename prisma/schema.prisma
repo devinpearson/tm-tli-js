@@ -140,6 +140,10 @@ model Course {
   unpublishAt           DateTime?
   /// The course this one was duplicated from, if any (for next year's version).
   copiedFromId          String?
+  /// When an admin emailed the registered learners in its target roles about it (backlog 9.6),
+  /// and who; a course is announced once.
+  announcedAt           DateTime?
+  announcedByName       String?
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
 

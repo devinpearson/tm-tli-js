@@ -83,6 +83,8 @@ type CourseListItem = {
   _count: { courseProgress: number };
   targetRoles: string[];
   audience: AudienceCompletion;
+  /** Officer-training courses: "4 learners have completed it in Round 2." (backlog 9.7). */
+  thisRound?: string | null;
   /** "Publishes 1 Dec 09:00 (Africa/Johannesburg)" and the like; empty without a schedule. */
   schedule?: string[];
 };
@@ -106,6 +108,7 @@ export function CourseList({ courses }: { courses: CourseListItem[] }) {
                 <p className="mt-1 text-sm">{forWhomLabel(course.targetRoles)}</p>
                 <p className="text-sm text-muted-foreground">
                   {formatAudienceCompletion(course.targetRoles, course.audience)}
+                  {course.thisRound ? ` ${course.thisRound}` : ""}
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">

@@ -133,3 +133,9 @@ export function formatAudienceCompletion(
   }
   return `${completed} of ${audience} ${who} ${completed === 1 ? "has" : "have"} completed it.`;
 }
+
+/** "4 completed it in Round 2 so far" (backlog 9.7). */
+export function roundCompletionText(count: number, roundName: string): string {
+  if (count === 0) return `Nobody has completed it in ${roundName} yet.`;
+  return `${count} ${count === 1 ? "learner has" : "learners have"} completed it in ${roundName}.`;
+}

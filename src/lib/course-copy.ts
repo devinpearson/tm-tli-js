@@ -114,6 +114,9 @@ export function planCourseCopy(
     publishAt: _publishAt,
     unpublishAt: _unpublishAt,
     copiedFromId: _copiedFromId,
+    // A duplicate hasn't been announced (backlog 9.6).
+    announcedAt: _announcedAt,
+    announcedByName: _announcedByName,
     ...settings
   } = source;
   return {

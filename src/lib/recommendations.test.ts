@@ -8,6 +8,7 @@ import {
   groupByRole,
   isRecommendedFor,
   normalizeTargetRoles,
+  roundCompletionText,
 } from "./recommendations";
 
 describe("normalizeTargetRoles", () => {
@@ -144,5 +145,13 @@ describe("several roles", () => {
     );
     expect(recommended).toEqual([items[0]]);
     expect(others).toEqual([items[1]]);
+  });
+});
+
+describe("roundCompletionText (9.7)", () => {
+  test("this round's completions", () => {
+    expect(roundCompletionText(0, "Round 2")).toBe("Nobody has completed it in Round 2 yet.");
+    expect(roundCompletionText(1, "Round 2")).toBe("1 learner has completed it in Round 2.");
+    expect(roundCompletionText(4, "Round 2")).toBe("4 learners have completed it in Round 2.");
   });
 });

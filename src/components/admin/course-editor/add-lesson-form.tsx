@@ -155,47 +155,68 @@ export function AddLessonForm({
         down, to reorder them.
       </Hint>
       <div className="grid gap-3 md:grid-cols-2">
-        <select
-          aria-label="Module"
-          className={SELECT_CLASS}
-          value={moduleId}
-          onChange={(event) => setDraft({ ...draft, moduleId: event.target.value })}
-        >
-          {modules.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.title}
-            </option>
-          ))}
-        </select>
-        <Input
-          aria-label="Lesson title"
-          placeholder="Lesson title"
-          value={draft.title}
-          onChange={(event) => setDraft({ ...draft, title: event.target.value })}
-        />
-        <select
-          aria-label="Lesson type"
-          className={SELECT_CLASS}
-          value={draft.type}
-          onChange={(event) => setDraft({ ...draft, type: event.target.value as LessonType })}
-        >
-          <LessonTypeOptions />
-        </select>
+        <div className="space-y-1">
+          {/* Visible as well as aria-label (backlog 9.7). */}
+          <span aria-hidden="true" className="block text-xs font-medium">
+            Module
+          </span>
+          <select
+            aria-label="Module"
+            className={SELECT_CLASS}
+            value={moduleId}
+            onChange={(event) => setDraft({ ...draft, moduleId: event.target.value })}
+          >
+            {modules.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.title}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="space-y-1">
+          <span aria-hidden="true" className="block text-xs font-medium">
+            Title
+          </span>
+          <Input
+            aria-label="Lesson title"
+            placeholder="Lesson title"
+            value={draft.title}
+            onChange={(event) => setDraft({ ...draft, title: event.target.value })}
+          />
+        </div>
+        <div className="space-y-1">
+          <span aria-hidden="true" className="block text-xs font-medium">
+            Lesson type
+          </span>
+          <select
+            aria-label="Lesson type"
+            className={SELECT_CLASS}
+            value={draft.type}
+            onChange={(event) => setDraft({ ...draft, type: event.target.value as LessonType })}
+          >
+            <LessonTypeOptions />
+          </select>
+        </div>
         {draft.type === LessonType.VIDEO ? (
           <>
-            <select
-              aria-label="Video source"
-              className={SELECT_CLASS}
-              value={draft.mediaType}
-              onChange={(event) => {
-                const mediaType = event.target.value as LessonMediaType;
-                setDraft({ ...draft, mediaType });
-                setDurationSource({ kind: "saved" });
-                void readDuration(mediaType, draft[MEDIA_SOURCES[mediaType].field].trim());
-              }}
-            >
-              <MediaTypeOptions />
-            </select>
+            <div className="space-y-1">
+              <span aria-hidden="true" className="block text-xs font-medium">
+                Video from
+              </span>
+              <select
+                aria-label="Video source"
+                className={SELECT_CLASS}
+                value={draft.mediaType}
+                onChange={(event) => {
+                  const mediaType = event.target.value as LessonMediaType;
+                  setDraft({ ...draft, mediaType });
+                  setDurationSource({ kind: "saved" });
+                  void readDuration(mediaType, draft[MEDIA_SOURCES[mediaType].field].trim());
+                }}
+              >
+                <MediaTypeOptions />
+              </select>
+            </div>
             <div className="space-y-1">
               {source.field === "videoUrl" ? (
                 <UploadField

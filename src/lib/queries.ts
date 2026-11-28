@@ -166,6 +166,42 @@ export async function getAllCoursesAdmin() {
  * For each course, how many learners its target roles cover and how many of them have completed
  * it (see audienceCompletion). Two grouped counts, whatever the number of learners.
  */
+/**
+ * For officer-training courses, how many learners completed each in `round` (backlog 9.7): the
+ * list's "5 of 13 have completed it" counts every round, and the district asks about this one.
+ * By the completion's day in the district's time zone.
+ */
+export async function getRoundCompletionCounts(
+  courseIds: string[],
+  round: RoundDates,
+): Promise<Map<string, number>> {
+  const counts = new Map<string, number>();
+  if (courseIds.length === 0) return counts;
+  const timeZone = getTimeZone();
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  // A day either side of the round's dates, then the exact rule.
+  const completions = await prisma.courseCompletion.findMany({
+    where: {
+      courseId: { in: courseIds },
+      completedAt: {
+        gte: new Date(round.startsOn.getTime() - DAY_MS),
+        lt: new Date(round.endsOn.getTime() + 2 * DAY_MS),
+      },
+    },
+    select: { courseId: true, userId: true, completedAt: true },
+  });
+  const learners = new Map<string, Set<string>>();
+  for (const completion of completions) {
+    if (!completion.courseId) continue;
+    if (!roundForCompletion([round], completion.completedAt, timeZone)) continue;
+    const set = learners.get(completion.courseId) ?? new Set<string>();
+    set.add(completion.userId);
+    learners.set(completion.courseId, set);
+  }
+  for (const [courseId, set] of learners) counts.set(courseId, set.size);
+  return counts;
+}
+
 export async function getCourseAudienceCounts(
   courses: { id: string; targetRoles: string[] }[],
 ): Promise<Map<string, AudienceCompletion>> {

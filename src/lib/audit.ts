@@ -47,6 +47,8 @@ export const AUDIT_ACTIONS = {
   // (src/lib/course-copy.ts).
   courseDuplicate: "course.duplicate",
   moduleCopy: "module.copy",
+  // Written when an admin emails a course's target roles about it (src/lib/course-announcement.ts).
+  courseAnnounce: "course.announce",
   // Written by the scheduled publishing job (src/app/api/cron/publish), with no actor.
   courseScheduledPublish: "course.scheduledPublish",
   courseScheduledUnpublish: "course.scheduledUnpublish",
@@ -83,6 +85,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   [AUDIT_ACTIONS.userMerge]: "Accounts merged",
   [AUDIT_ACTIONS.courseDuplicate]: "Course duplicated",
   [AUDIT_ACTIONS.moduleCopy]: "Module copied",
+  [AUDIT_ACTIONS.courseAnnounce]: "Course announced",
   [AUDIT_ACTIONS.courseScheduledPublish]: "Course published on schedule",
   [AUDIT_ACTIONS.courseScheduledUnpublish]: "Course unpublished on schedule",
   [AUDIT_ACTIONS.roundSnapshot]: "Round result saved",

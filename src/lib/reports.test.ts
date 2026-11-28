@@ -68,6 +68,8 @@ function course(lessons: Lesson[]): CourseWithContent {
     id: "c1",
     title: "Club Officer Essentials",
     slug: "club-officer-essentials",
+    announcedAt: null,
+    announcedByName: null,
     objectives: null,
     estimatedMinutes: 0,
     published: true,

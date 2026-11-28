@@ -905,7 +905,7 @@ The leader CSV writes the area as "01" (Marlene pastes it into slides) and has n
 Built: both club CSVs write areas as "C01" (areaCode in src/lib/clubs.ts); the leader CSV ends with
 "Visited on" and "Visit report sent" for the visit round the page shows (loadVisitStatuses).
 
-### 9.6 Launching a course (S–M)
+### 9.6 Launching a course (S–M) — done 28 November 2026
 
 Lerato built a Treasurer course, but publishing it tells no one: Treasurers who registered before
 it existed only find it if they look. The publishing schedule is in UTC while every other date is
@@ -915,12 +915,25 @@ in the district's time zone.
   (reminder emails respected, audited), with a preview like club reminders.
 - Schedule in TLI_TIME_ZONE.
 
-### 9.7 Small things
+Built: a "Tell the Club Treasurers" card on the course editor for courses with target roles. Once
+the course is published it shows how many registered learners in those roles haven't opened it
+(skipping anyone who has, or with reminder emails off), previews the email (with the course's
+objectives and, for officer training, the round's deadline) and sends it once: Course.announcedAt
+and announcedByName (migration), claimed before sending, released if every email failed, audited
+as "Course announced"; a duplicate isn't announced. The schedule was already in TLI_TIME_ZONE (the
+walk-through's dev server had it unset, so it said UTC).
+
+### 9.7 Small things — done 28 November 2026
 
 - The editor's "Add lesson" selects (module, lesson type, video host) have no labels, so screen
   readers announce only the selected value.
 - The courses list's "5 of 13 learners have completed it" counts every round; for officer-training
   courses, say how many completed it this round.
+
+Built: the Add lesson fields have visible labels (Module, Title, Lesson type, Video from); they
+already had aria-labels, which the walk-through's accessibility tree didn't show. Officer-training
+courses on the list add "3 learners have completed it in Round 2." (by the district's time zone).
+The list's "How a course is put together" no longer says every lesson is a video.
 
 ## Suggested order
 

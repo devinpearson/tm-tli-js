@@ -4,14 +4,25 @@ import { CourseList, CreateCourseForm } from "@/components/admin/course-forms";
 import { requireAdmin } from "@/lib/admin";
 import { auth } from "@/lib/auth";
 import { scheduleLabels } from "@/lib/course-schedule";
-import { getAllCoursesAdmin, getCourseAudienceCounts } from "@/lib/queries";
-import { getTimeZone } from "@/lib/training-rounds";
+import {
+  getAllCoursesAdmin,
+  getCourseAudienceCounts,
+  getRoundCompletionCounts,
+} from "@/lib/queries";
+import { roundCompletionText } from "@/lib/recommendations";
+import { getCurrentRound, getTimeZone } from "@/lib/training-rounds";
 
 export default async function AdminCoursesPage() {
   if (!(await requireAdmin(await auth()))) redirect("/dashboard");
 
   const courses = await getAllCoursesAdmin();
-  const audience = await getCourseAudienceCounts(courses);
+  const [audience, round] = await Promise.all([
+    getCourseAudienceCounts(courses),
+    getCurrentRound(),
+  ]);
+  // Officer-training courses also say how many completed them this round (backlog 9.7).
+  const officerCourses = courses.filter((course) => course.officerTraining).map((c) => c.id);
+  const thisRound = round ? await getRoundCompletionCounts(officerCourses, round) : new Map();
   const timeZone = getTimeZone();
   const now = new Date();
 
@@ -29,7 +40,7 @@ export default async function AdminCoursesPage() {
           <p>
             <span className="font-medium text-foreground">Course → modules → lessons.</span> A
             course is one training programme, such as "Club Officer Essentials". It is split into
-            modules (chapters), and each module holds lessons. Each lesson is one video.
+            modules (chapters), and each module holds lessons: videos, readings and quizzes.
           </p>
           <ol className="list-decimal space-y-1 pl-5">
             <li>Create the course below with just a title.</li>
@@ -42,8 +53,8 @@ export default async function AdminCoursesPage() {
               and a download, such as a checklist.
             </li>
             <li>
-              Add lessons to each module. Give every lesson its video and its length in seconds;
-              progress is measured against that length.
+              Add lessons to each module: a video with its length (read from the video when it can
+              be), a reading's text, or a quiz's questions.
             </li>
             <li>Tick Published and save. Until then the course is a draft only admins can see.</li>
           </ol>
@@ -58,6 +69,10 @@ export default async function AdminCoursesPage() {
         courses={courses.map((course) => ({
           ...course,
           audience: audience.get(course.id) ?? { audience: 0, completed: 0 },
+          thisRound:
+            round && course.officerTraining
+              ? roundCompletionText(thisRound.get(course.id) ?? 0, round.name)
+              : null,
           schedule: scheduleLabels(course, timeZone, now).map((label) => `${label} (${timeZone})`),
         }))}
       />

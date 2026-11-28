@@ -6,10 +6,12 @@ import {
   CourseEditor,
   type EditorImpact,
 } from "@/components/admin/course-editor";
+import { CourseAnnouncement } from "@/components/admin/course-editor/course-announcement";
 import { DuplicateCourseButton } from "@/components/admin/course-editor/duplicate-course";
 import { ButtonLink } from "@/components/ui/button-link";
 import { requireAdmin } from "@/lib/admin";
 import { auth } from "@/lib/auth";
+import { loadAnnouncementState } from "@/lib/course-announcement";
 import { loadCourseImpact } from "@/lib/course-editing";
 import { prisma } from "@/lib/prisma";
 import { getCourseAdmin } from "@/lib/queries";
@@ -75,9 +77,10 @@ export default async function AdminCourseDetailPage({
   const { id } = await params;
   const course = await getCourseAdmin(id);
   if (!course) notFound();
-  const [impact, copySources, copiedFrom] = await Promise.all([
+  const [impact, copySources, announcement, copiedFrom] = await Promise.all([
     loadEditorImpact(course.id),
     loadCopySources(course.id),
+    loadAnnouncementState(course.id),
     course.copiedFromId
       ? prisma.course.findUnique({
           where: { id: course.copiedFromId },
@@ -118,6 +121,28 @@ export default async function AdminCourseDetailPage({
           </ButtonLink>
         </div>
       </div>
+      {announcement && announcement.block !== "no_roles" ? (
+        <CourseAnnouncement
+          courseId={course.id}
+          block={announcement.block}
+          audience={announcement.audience}
+          recipients={announcement.recipients}
+          alreadyStarted={announcement.alreadyStarted}
+          optedOut={announcement.optedOut}
+          announced={
+            announcement.announcedAt
+              ? `${new Intl.DateTimeFormat("en-GB", {
+                  day: "numeric",
+                  month: "short",
+                  year: "numeric",
+                  timeZone: getTimeZone(),
+                }).format(announcement.announcedAt)}${
+                  announcement.announcedByName ? ` by ${announcement.announcedByName}` : ""
+                }`
+              : null
+          }
+        />
+      ) : null}
       {/* Keyed by course so a refresh after saving doesn't reset what's being edited. */}
       <CourseEditor
         key={course.id}
