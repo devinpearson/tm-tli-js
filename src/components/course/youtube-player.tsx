@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { PlayerNotices } from "@/components/course/player-notices";
 import { useVideoProgress } from "@/components/course/use-video-progress";
+import { VideoPoster } from "@/components/course/video-poster";
 import { Progress } from "@/components/ui/progress";
+import { youtubePosterUrl } from "@/lib/video-data";
 import { SEEK_BUFFER_SECONDS } from "@/lib/video-progress";
 
 /** The parts of the YouTube IFrame Player API this component uses. */
@@ -59,6 +61,10 @@ const POLL_INTERVAL_MS = 500;
 
 type YouTubePlayerProps = {
   youtubeId: string;
+  /** The lesson's title, for the play button. */
+  title: string;
+  /** "12 min video · about 90 MB on mobile data", shown on the still. */
+  dataLabel?: string | null;
   lessonId: string;
   durationSeconds: number;
   initialPosition: number;
@@ -74,6 +80,8 @@ type YouTubePlayerProps = {
 
 export function YouTubePlayer({
   youtubeId,
+  title,
+  dataLabel,
   lessonId,
   durationSeconds,
   initialPosition,
@@ -87,6 +95,8 @@ export function YouTubePlayer({
   const containerRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<YTPlayer | null>(null);
   const [loadError, setLoadError] = useState(false);
+  // Nothing loads from YouTube until the learner presses play on the still (backlog 7.5).
+  const [started, setStarted] = useState(false);
   const {
     percent,
     maxPositionRef,
@@ -115,7 +125,7 @@ export function YouTubePlayer({
   // biome-ignore lint/correctness/useExhaustiveDependencies: see above
   useEffect(() => {
     const container = containerRef.current;
-    if (!container) return;
+    if (!started || !container) return;
 
     let cancelled = false;
     let poll: ReturnType<typeof setInterval> | null = null;
@@ -151,6 +161,8 @@ export function YouTubePlayer({
             rel: 0,
             playsinline: 1,
             modestbranding: 1,
+            // They pressed play on the still, so start playing.
+            autoplay: 1,
             start: Math.floor(startAt),
           },
           events: {
@@ -196,21 +208,34 @@ export function YouTubePlayer({
       playerRef.current = null;
       mount.remove();
     };
-  }, [flushProgress, recordTimeupdate, startAt, startTicking, stopTicking, youtubeId]);
+  }, [flushProgress, recordTimeupdate, startAt, started, startTicking, stopTicking, youtubeId]);
 
   return (
     <div className="space-y-3">
-      <div
-        ref={containerRef}
-        className="aspect-video w-full overflow-hidden rounded-xl bg-black [&_iframe]:h-full [&_iframe]:w-full"
-      >
-        {loadError ? (
-          <p className="p-4 text-sm text-white">
-            The YouTube player couldn't load. Check your connection, or whether YouTube is blocked
-            on this network, and reload the page.
-          </p>
-        ) : null}
-      </div>
+      {started ? (
+        <div
+          ref={containerRef}
+          className="aspect-video w-full overflow-hidden rounded-xl bg-black [&_iframe]:h-full [&_iframe]:w-full"
+        >
+          {loadError ? (
+            <p className="p-4 text-sm text-white">
+              The YouTube player couldn't load. Check your connection, or whether YouTube is blocked
+              on this network, and reload the page.
+            </p>
+          ) : null}
+        </div>
+      ) : (
+        <div className="aspect-video w-full overflow-hidden rounded-xl bg-black">
+          <VideoPoster
+            title={title}
+            dataLabel={dataLabel}
+            resumeAt={startAt}
+            imageUrl={youtubePosterUrl(youtubeId)}
+            source="YouTube"
+            onPlay={() => setStarted(true)}
+          />
+        </div>
+      )}
       <div className="space-y-2">
         <div className="flex items-center justify-between text-sm">
           <span className="text-muted-foreground">Lesson progress</span>

@@ -1,13 +1,17 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  courseVideoDataLabel,
   estimateVideoDataMb,
   formatDataSize,
+  formatPlayerTime,
+  posterPlayLabel,
   roundDataMb,
   STREAMING_MB_PER_MINUTE,
   videoDataLabel,
   videoDataShortLabel,
   videoLengthLabel,
+  youtubePosterUrl,
 } from "@/lib/video-data";
 
 describe("estimateVideoDataMb", () => {
@@ -84,6 +88,52 @@ describe("videoDataLabel", () => {
     );
     expect(videoDataShortLabel({ type: "VIDEO", durationSeconds: 0, mediaType: "YOUTUBE" })).toBe(
       null,
+    );
+  });
+});
+
+describe("courseVideoDataLabel", () => {
+  test("sums the video lessons before rounding", () => {
+    const lessons = [
+      { id: "a", type: "VIDEO", durationSeconds: 60, mediaType: "VIMEO" as const },
+      { id: "b", type: "VIDEO", durationSeconds: 60, mediaType: "YOUTUBE" as const },
+      { id: "c", type: "READING", durationSeconds: 600, mediaType: "VIMEO" as const },
+    ];
+    // 7.5 + 7.5 = 15 MB, not 8 + 8.
+    expect(courseVideoDataLabel(lessons)).toBe("about 15 MB of video");
+  });
+
+  test("uses uploaded file sizes", () => {
+    const lessons = [{ id: "a", type: "VIDEO", durationSeconds: 600, mediaType: "LOCAL" as const }];
+    expect(courseVideoDataLabel(lessons, { a: 3_200_000 })).toBe("about 4 MB of video");
+  });
+
+  test("null without any estimate", () => {
+    expect(courseVideoDataLabel([])).toBeNull();
+    expect(
+      courseVideoDataLabel([
+        { id: "a", type: "VIDEO", durationSeconds: 0, mediaType: "VIMEO" as const },
+      ]),
+    ).toBeNull();
+  });
+});
+
+describe("formatPlayerTime and posterPlayLabel", () => {
+  test("clock format", () => {
+    expect(formatPlayerTime(0)).toBe("0:00");
+    expect(formatPlayerTime(192.7)).toBe("3:12");
+    expect(formatPlayerTime(3725)).toBe("1:02:05");
+  });
+
+  test("resume only when there's somewhere to resume", () => {
+    expect(posterPlayLabel(0)).toBe("Play video");
+    expect(posterPlayLabel(4)).toBe("Play video");
+    expect(posterPlayLabel(192)).toBe("Resume from 3:12");
+  });
+
+  test("YouTube still URL", () => {
+    expect(youtubePosterUrl("dQw4w9WgXcQ")).toBe(
+      "https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg",
     );
   });
 });

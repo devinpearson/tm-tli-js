@@ -43,6 +43,9 @@ test("a new learner registers, completes a course and gets a certificate anyone 
 
     await expect(page).toHaveURL(/\/login\?verify=1&registered=1/);
     await expect(page.getByText("Confirm your email", { exact: true })).toBeVisible();
+    // They can ask for the link again, and aren't offered to create the account they just did.
+    await expect(page.getByRole("button", { name: "Send it again" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Create an account" })).toHaveCount(0);
     await expect(page.getByText(`We sent a link to ${email}.`)).toBeVisible();
     await expect(page.getByText(/Open it to confirm your address/)).toBeVisible();
 

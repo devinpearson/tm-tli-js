@@ -90,3 +90,49 @@ export function videoDataShortLabel(lesson: VideoLesson, fileBytes?: number | nu
   const mb = estimateVideoDataMb(lesson.durationSeconds, lesson.mediaType, fileBytes);
   return mb === null ? null : formatDataSize(mb);
 }
+
+/**
+ * The course page's total (backlog 7.5): "about 40 MB of video" across its video lessons, or null
+ * when no video lesson has an estimate. Summed before rounding, so it isn't inflated.
+ */
+export function courseVideoDataLabel(
+  lessons: (VideoLesson & { id: string })[],
+  fileBytes: Record<string, number> = {},
+): string | null {
+  let total = 0;
+  let any = false;
+  for (const lesson of lessons) {
+    if (lesson.type && lesson.type !== "VIDEO") continue;
+    const mb = estimateVideoDataMb(lesson.durationSeconds, lesson.mediaType, fileBytes[lesson.id]);
+    if (mb === null) continue;
+    total += mb;
+    any = true;
+  }
+  return any ? `${formatDataSize(total)} of video` : null;
+}
+
+/** "3:12" or "1:02:05", for "Resume from 3:12" on the video's still. */
+export function formatPlayerTime(totalSeconds: number): string {
+  const seconds = Math.max(0, Math.floor(totalSeconds));
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = String(seconds % 60).padStart(2, "0");
+  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
+}
+
+/**
+ * What the still in front of a YouTube or Vimeo player says before anything is downloaded:
+ * "Resume from 3:12" when there's somewhere to resume (a few seconds in doesn't count), else
+ * "Play video".
+ */
+export function posterPlayLabel(resumeAtSeconds: number): string {
+  return resumeAtSeconds >= 5 ? `Resume from ${formatPlayerTime(resumeAtSeconds)}` : "Play video";
+}
+
+/**
+ * YouTube's small still (320×180, about 10 KB), allowed by the site's img-src. Vimeo's needs an
+ * oEmbed lookup, so its poster is plain.
+ */
+export function youtubePosterUrl(youtubeId: string): string {
+  return `https://i.ytimg.com/vi/${encodeURIComponent(youtubeId)}/mqdefault.jpg`;
+}

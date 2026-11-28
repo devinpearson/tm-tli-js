@@ -121,6 +121,18 @@ export function LoginForm() {
                 Development: no email is sent. The message is printed in the server console.
               </p>
             ) : null}
+            {/* After registering too: signing in with an address that has a pending registration
+                sends the "confirm your account" email again (src/lib/registration.ts). */}
+            {sentTo ? (
+              <Button
+                variant="outline"
+                className="w-full min-h-11"
+                disabled={loading}
+                onClick={() => sendLink(sentTo, true)}
+              >
+                {loading ? "Sending..." : "Send it again"}
+              </Button>
+            ) : null}
             {justRegistered ? (
               <Link
                 href="/register"
@@ -129,28 +141,16 @@ export function LoginForm() {
                 Wrong address? Register again
               </Link>
             ) : (
-              <>
-                {sentTo ? (
-                  <Button
-                    variant="outline"
-                    className="w-full min-h-11"
-                    disabled={loading}
-                    onClick={() => sendLink(sentTo, true)}
-                  >
-                    {loading ? "Sending..." : "Send it again"}
-                  </Button>
-                ) : null}
-                <Button
-                  variant="outline"
-                  className="w-full min-h-11"
-                  onClick={() => {
-                    setSent(false);
-                    setResent(false);
-                  }}
-                >
-                  Use a different email
-                </Button>
-              </>
+              <Button
+                variant="outline"
+                className="w-full min-h-11"
+                onClick={() => {
+                  setSent(false);
+                  setResent(false);
+                }}
+              >
+                Use a different email
+              </Button>
             )}
           </div>
         ) : (
@@ -173,12 +173,15 @@ export function LoginForm() {
             </Button>
           </form>
         )}
-        <p className="mt-6 text-center text-sm text-muted-foreground">
-          New here?{" "}
-          <Link href="/register" className="font-medium text-primary">
-            Create an account
-          </Link>
-        </p>
+        {/* Not to someone who has just registered: they have an account on the way. */}
+        {sent && justRegistered ? null : (
+          <p className="mt-6 text-center text-sm text-muted-foreground">
+            New here?{" "}
+            <Link href="/register" className="font-medium text-primary">
+              Create an account
+            </Link>
+          </p>
+        )}
       </CardContent>
     </Card>
   );

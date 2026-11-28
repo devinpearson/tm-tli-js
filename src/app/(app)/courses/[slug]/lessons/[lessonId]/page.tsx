@@ -215,9 +215,19 @@ export default async function LessonPage({
               {...playerProgress}
             />
           ) : lessonData.mediaType === "YOUTUBE" && lessonData.youtubeId ? (
-            <YouTubePlayer youtubeId={lessonData.youtubeId} {...playerProgress} />
+            <YouTubePlayer
+              youtubeId={lessonData.youtubeId}
+              title={lessonData.title}
+              dataLabel={videoData}
+              {...playerProgress}
+            />
           ) : lessonData.mediaType === "VIMEO" && lessonData.vimeoId ? (
-            <VimeoPlayer vimeoId={lessonData.vimeoId} {...playerProgress} />
+            <VimeoPlayer
+              vimeoId={lessonData.vimeoId}
+              title={lessonData.title}
+              dataLabel={videoData}
+              {...playerProgress}
+            />
           ) : (
             <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm">
               This lesson is missing a valid video source.

@@ -571,18 +571,28 @@ certificate list gives the same in short (src/lib/completion-impact.ts). Learner
 "27 November 2026". Not yet: certificates, their PDF and /verify still date and round a completion
 in UTC while club counting uses TLI_TIME_ZONE, so near midnight they can disagree.
 
-### 7.5 Spend less mobile data (S–M)
+### 7.5 Spend less mobile data (S–M) — done 28 November 2026
 
 The size note ("about 3 MB on mobile data") sits below a YouTube or Vimeo player that has already
 started downloading its own scripts. Show a still with the length and size and load the player only
 when the learner presses play (a click-to-load facade), and give the course page a total ("about
 12 MB of video").
 
-### 7.6 After registering (S)
+Built: YouTube and Vimeo lessons open on a still (YouTube's 10 KB thumbnail, a plain poster for
+Vimeo) saying "Play video" or "Resume from 3:12", the length and size, and "Nothing downloads from
+YouTube until you press play". Pressing it loads the player and starts playing; the Vimeo player
+library is loaded then too. The course page says "Estimated 12 minutes · about 90 MB of video"
+(courseVideoDataLabel). Uploaded videos are unchanged: they come from the site and only fetch
+their metadata until played.
+
+### 7.6 After registering (S) — done 28 November 2026
 
 The "Confirm your email" screen has no "Send it again" (the sign-in screen does) and still offers
 "New here? Create an account" to someone who has just registered. Add the resend and drop the
 create-account link there.
+
+Built: the screen has "Send it again" (signing in with an address that has a pending registration
+sends the confirmation email again) and no create-account link; the learner e2e test checks both.
 
 ### 7.7 Leaders' own training (M)
 

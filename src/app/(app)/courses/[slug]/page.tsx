@@ -41,6 +41,7 @@ import {
   getRetakeRound,
   getRoundForCompletion,
 } from "@/lib/training-rounds";
+import { courseVideoDataLabel } from "@/lib/video-data";
 
 export default async function CoursePage({ params }: { params: Promise<{ slug: string }> }) {
   const session = await auth();
@@ -61,6 +62,8 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
     loadVideoFileBytes(flattenLessons(course)),
   ]);
   const lessonProgressMap = mapLessonProgress(lessonProgressList);
+  // "about 40 MB of video", for learners deciding whether to wait for Wi-Fi (backlog 7.5).
+  const videoTotal = courseVideoDataLabel(flattenLessons(course), videoFileBytes);
   // A preview doesn't enrol the admin: no progress row is created, so reports don't count them.
   const courseProgress = preview
     ? await getUserCourseProgress(session.user.id, course.id)
@@ -102,7 +105,8 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
         </div>
         {course.objectives ? <p className="text-muted-foreground">{course.objectives}</p> : null}
         <p className="text-sm text-muted-foreground">
-          Estimated {getEstimatedDurationLabel(course)} · {forWhomLabel(course.targetRoles)}
+          Estimated {getEstimatedDurationLabel(course)}
+          {videoTotal ? ` · ${videoTotal}` : null} · {forWhomLabel(course.targetRoles)}
         </p>
         {/* "Did it count?": which round this course counts for. Once completed, what it counted
             for is on the completion card (this line stays only without a completion record). */}
