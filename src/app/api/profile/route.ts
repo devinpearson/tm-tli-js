@@ -112,6 +112,8 @@ export async function PATCH(request: Request) {
         additionalOfficerRoles: additional.value,
         termLabel: data.termLabel || null,
         ...(data.emailReminders === undefined ? {} : { emailReminders: data.emailReminders }),
+        // Saving the profile confirms the role shown on it (backlog 8.1: "Still Club Secretary?").
+        roleConfirmedAt: new Date(),
       },
     });
 

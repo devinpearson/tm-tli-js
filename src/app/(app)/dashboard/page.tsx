@@ -4,6 +4,8 @@ import { redirect } from "next/navigation";
 import { CertificateLink } from "@/components/certificates/certificate-link";
 import { MyClubCard } from "@/components/club/my-club-card";
 import { OfficerTrainingTag } from "@/components/course/officer-training-tag";
+import { RetakeButton, RetakeCard } from "@/components/course/retake-card";
+import { RoleCheck } from "@/components/course/role-check";
 import { RoundBanner } from "@/components/course/round-banner";
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button-link";
@@ -21,9 +23,17 @@ import {
 import { leaderDashboardSummary, roundBannerAudience } from "@/lib/dashboard-summary";
 import { leaderSummary, loadLeaderView } from "@/lib/leader-scopes";
 import { loadMyClub } from "@/lib/my-club";
+import { formatOfficerRoles } from "@/lib/officer-roles";
 import { prisma } from "@/lib/prisma";
 import { getLearnerCourses, type LearnerCourses } from "@/lib/queries";
 import { forWhomLabel } from "@/lib/recommendations";
+import {
+  loadRetakeOffers,
+  needsRoleCheck,
+  type RetakeOffer,
+  retakeOfferText,
+  startHereCandidates,
+} from "@/lib/returning-officer";
 import { clubOfficerRoles, getCurrentRound, getTimeZone } from "@/lib/training-rounds";
 
 type Item = LearnerCourses["others"][number];
@@ -45,10 +55,18 @@ export default async function DashboardPage() {
     fresh: boolean;
   } | null = null;
 
-  // A course the learner has started comes first, then recommended courses, then the rest.
+  // Started courses first, then courses for their role, then courses for everyone; never one
+  // aimed at another role they haven't started (backlog 8.1).
   const ordered = [...recommended, ...others];
-  const started = ordered.filter((item) => item.state.status === "IN_PROGRESS");
-  for (const { course, progress, state } of [...started, ...ordered]) {
+  const retakes = await loadRetakeOffers(userId);
+  const anyStarted = ordered.some((item) => item.state.status === "IN_PROGRESS");
+  // With nothing started, officer training to count again for this round comes first.
+  const firstRetake = anyStarted
+    ? null
+    : (ordered.find((item) => retakes.has(item.course.id)) ?? null);
+  for (const { course, progress, state } of firstRetake
+    ? []
+    : startHereCandidates(recommended, others)) {
     if (state.completed) continue;
 
     const lesson = getContinueTarget(course, progress, lessonProgressMap);
@@ -81,7 +99,12 @@ export default async function DashboardPage() {
     round ? loadMyClub(userId, { round }) : null,
     prisma.user.findUnique({
       where: { id: userId },
-      select: { officerRole: true, additionalOfficerRoles: true },
+      select: {
+        officerRole: true,
+        additionalOfficerRoles: true,
+        createdAt: true,
+        roleConfirmedAt: true,
+      },
     }),
     // Area and Division Directors get a short summary of their clubs (backlog 7.7).
     round ? loadLeaderView(userId, { roundId: round.id }) : null,
@@ -89,6 +112,17 @@ export default async function DashboardPage() {
   const leaderCard =
     leaderView?.round && leaderView.rows
       ? leaderDashboardSummary(leaderView.scopes, leaderSummary(leaderView.rows))
+      : null;
+  // "Still Club Secretary?" early in a round, until they confirm or change it (backlog 8.1).
+  const roleCheck =
+    profile &&
+    needsRoleCheck({
+      hasOfficerRole: Boolean(formatOfficerRoles(profile)),
+      roleConfirmedAt: profile.roleConfirmedAt,
+      createdAt: profile.createdAt,
+      round,
+    })
+      ? formatOfficerRoles(profile)
       : null;
   const bannerAudience = roundBannerAudience({
     clubOfficer: clubOfficerRoles(profile).length > 0,
@@ -113,6 +147,8 @@ export default async function DashboardPage() {
         <RoundBanner round={round} timeZone={getTimeZone()} audience={bannerAudience} />
       ) : null}
 
+      {roleCheck ? <RoleCheck roles={roleCheck} /> : null}
+
       {leaderCard ? (
         <Card>
           <CardHeader>
@@ -131,6 +167,15 @@ export default async function DashboardPage() {
       ) : null}
 
       {myClub?.state === "ok" ? <MyClubCard view={myClub.view} /> : null}
+
+      {firstRetake ? (
+        <RetakeCard
+          courseId={firstRetake.course.id}
+          courseTitle={firstRetake.course.title}
+          roundName={retakes.get(firstRetake.course.id)?.roundName ?? ""}
+          earlierRoundName={retakes.get(firstRetake.course.id)?.earlierRoundName}
+        />
+      ) : null}
 
       {continueCard ? (
         <Card className="border-primary/30 bg-primary/5">
@@ -186,6 +231,7 @@ export default async function DashboardPage() {
               item={item}
               userId={userId}
               lessonProgressMap={lessonProgressMap}
+              retake={retakes.get(item.course.id) ?? null}
             />
           ))}
         </section>
@@ -212,6 +258,7 @@ export default async function DashboardPage() {
               item={item}
               userId={userId}
               lessonProgressMap={lessonProgressMap}
+              retake={retakes.get(item.course.id) ?? null}
             />
           ))
         )}
@@ -224,16 +271,21 @@ function CourseCard({
   item,
   userId,
   lessonProgressMap,
+  retake,
 }: {
   item: Item;
   userId: string;
   lessonProgressMap: Map<string, LessonProgress>;
+  /** Completed in an earlier round: it can be started again to count for this one. */
+  retake: RetakeOffer | null;
 }) {
   const { course, state, progress } = item;
   // One line on what's next: the completion date, where to start, or the next requirement.
-  const nextStep = state.completedAt
-    ? `Completed on ${formatCompletionDate(state.completedAt)}`
-    : courseNextStepText(course, lessonProgressMap, progress);
+  const nextStep = retake
+    ? retakeOfferText(retake)
+    : state.completedAt
+      ? `Completed on ${formatCompletionDate(state.completedAt)}`
+      : courseNextStepText(course, lessonProgressMap, progress);
   return (
     <Card>
       <CardHeader className="gap-3">
@@ -259,6 +311,7 @@ function CourseCard({
           <Progress value={state.percent} aria-label={`${course.title} progress`} />
         </div>
         {nextStep ? <p className="text-sm">{nextStep}</p> : null}
+        {retake ? <RetakeButton courseId={course.id} className="w-full md:w-full" /> : null}
         <ButtonLink href={`/courses/${course.slug}`} variant="outline" className="w-full">
           Open course
         </ButtonLink>

@@ -202,7 +202,10 @@ export function clubReminderActions(input: {
   const { club, round, last, now, timeZone } = input;
   const isOpen = roundStatus(round, now, timeZone) === "current";
   const nextAt = nextReminderAt(last, now);
-  const outstanding = outstandingPeople(club).length;
+  // Who'd get it: the viewer isn't emailed their own reminder (see prepareClubReminder).
+  const outstanding = outstandingPeople(club).filter(
+    (person) => person.userId !== input.viewerId,
+  ).length;
   let disabledReason: string | null = null;
   if (!isOpen) disabledReason = "Reminders can be sent while the round is open.";
   else if (nextAt) {
@@ -417,8 +420,11 @@ async function prepareClubReminder(options: {
 
   const { rows } = await loadClubStatus({ round, clubNumbers: [clubNumber], includeListed: false });
   const club = rows[0];
-  // Each person once, even when they're outstanding for two roles.
-  const outstanding = club ? outstandingPeople(club) : [];
+  // Each person once, even when they're outstanding for two roles. Never the sender: a club's
+  // own President or VP Education sends this too (backlog 8.4), and needn't email themselves.
+  const outstanding = (club ? outstandingPeople(club) : []).filter(
+    (person) => person.userId !== sender.id,
+  );
   const people = outstanding.length
     ? await prisma.user.findMany({
         where: { id: { in: outstanding.map((person) => person.userId) } },

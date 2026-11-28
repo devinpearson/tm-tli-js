@@ -50,6 +50,7 @@ export async function GET() {
       emailReminders: true,
       termsVersion: true,
       termsAcceptedAt: true,
+      roleConfirmedAt: true,
       createdAt: true,
       updatedAt: true,
       courseProgress: {

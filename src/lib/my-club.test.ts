@@ -3,10 +3,13 @@ import { describe, expect, test } from "bun:test";
 import { buildClubStatus } from "./club-status";
 import {
   buildMyClubView,
+  CLUB_REMINDER_SENDER_ROLES,
+  canRemindOwnClub,
   canViewClub,
   clubAccess,
   clubProgressLabel,
   emptyClubRow,
+  previousRound,
   shortName,
 } from "./my-club";
 
@@ -173,5 +176,73 @@ describe("additional roles and My club", () => {
       }),
     ).toEqual({ allowed: true, clubNumber: "1234", role: "Club Treasurer" });
     expect(canViewClub({ clubNumber: "1234", officerRole: "Area Director" })).toBe(false);
+  });
+});
+
+describe("canRemindOwnClub (backlog 8.4)", () => {
+  test("the President and VP Education of a club, main or additional role", () => {
+    expect(CLUB_REMINDER_SENDER_ROLES).toEqual(["Club President", "Vice President Education"]);
+    expect(canRemindOwnClub({ clubNumber: "1234", officerRole: "Club President" })).toBe(true);
+    expect(
+      canRemindOwnClub({
+        clubNumber: "1234",
+        officerRole: "Club Secretary",
+        additionalOfficerRoles: ["Vice President Education"],
+      }),
+    ).toBe(true);
+  });
+
+  test("not other officers, or without a club", () => {
+    expect(canRemindOwnClub({ clubNumber: "1234", officerRole: "Club Treasurer" })).toBe(false);
+    expect(canRemindOwnClub({ clubNumber: null, officerRole: "Club President" })).toBe(false);
+    expect(canRemindOwnClub(null)).toBe(false);
+  });
+});
+
+describe("previousRound and last round's training (backlog 8.1)", () => {
+  const r1 = {
+    id: "r1",
+    name: "Round 1",
+    startsOn: new Date("2026-06-01Z"),
+    endsOn: new Date("2026-08-31Z"),
+  };
+  const r2 = {
+    id: "r2",
+    name: "Round 2",
+    startsOn: new Date("2026-11-27Z"),
+    endsOn: new Date("2027-02-28Z"),
+  };
+
+  test("the round that ended last before this one began", () => {
+    expect(previousRound([r2, r1], r2)?.id).toBe("r1");
+    expect(previousRound([r1, r2], r1)).toBeNull();
+  });
+
+  test("an outstanding officer trained last round is marked", () => {
+    const row = emptyClubRow("1234", "Speakers Corner");
+    row.roles[1] = {
+      ...row.roles[1],
+      status: "registered",
+      outstanding: [
+        {
+          userId: "p",
+          name: "Pieter van der Merwe",
+          role: row.roles[1].role,
+          status: "registered",
+        },
+      ],
+    };
+    const view = buildMyClubView({
+      row,
+      clubNumber: "1234",
+      viewerId: "p",
+      round: r2,
+      origin: "https://tli.example.test",
+      now: new Date("2026-11-28Z"),
+      trainedLastRound: new Map([["p", "Round 1"]]),
+    });
+    expect(view.roles[1].people).toEqual([
+      { name: shortName("Pieter van der Merwe"), you: true, trainedLastRound: "Round 1" },
+    ]);
   });
 });

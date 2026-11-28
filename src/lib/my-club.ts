@@ -9,7 +9,12 @@
  * The rules are pure (and unit-tested); loadMyClub at the bottom reads the database.
  */
 
-import { clubWhatsAppMessage, shortName } from "@/lib/club-reminders";
+import {
+  clubReminderActions,
+  clubWhatsAppMessage,
+  loadLastClubReminders,
+  shortName,
+} from "@/lib/club-reminders";
 
 /** Re-exported: "Pat P." (defined beside the reminder labels, which use it too). */
 export { shortName };
@@ -30,6 +35,7 @@ import {
   OFFICERS_TRAINED_GOAL,
   type RoundDates,
   roundEndsLabel,
+  roundForCompletion,
 } from "@/lib/training-rounds";
 
 // --- Who may view ----------------------------------------------------------------------------
@@ -65,6 +71,22 @@ export function canViewClub(user: ClubViewer | null | undefined): boolean {
   return clubAccess(user).allowed;
 }
 
+/**
+ * The club officers who may send "Remind outstanding officers" for their own club (backlog 8.4):
+ * the President, and the VP Education, who usually looks after training. The per-club limit is
+ * shared with leaders and admins, so nobody gets it twice.
+ */
+export const CLUB_REMINDER_SENDER_ROLES: readonly ClubOfficerRole[] = [
+  "Club President",
+  "Vice President Education",
+];
+
+/** Whether this officer may remind their own club (a club, and a sender role among theirs). */
+export function canRemindOwnClub(user: ClubViewer | null | undefined): boolean {
+  if (!clubAccess(user).allowed) return false;
+  return clubOfficerRoles(user).some((role) => CLUB_REMINDER_SENDER_ROLES.includes(role));
+}
+
 // --- What they see ---------------------------------------------------------------------------
 
 /** Plain statuses for officers (the admin report's labels are more detailed). */
@@ -75,7 +97,15 @@ export const MY_CLUB_STATUS_LABELS: Record<OfficerStatus, string> = {
   not_registered: "Nobody registered",
 };
 
-export type MyClubPerson = { name: string; you: boolean };
+export type MyClubPerson = {
+  name: string;
+  you: boolean;
+  /**
+   * Not done this round, but trained in the round before (backlog 8.1): that round's name, so
+   * the page can say they haven't lost their record, they just need to retrain.
+   */
+  trainedLastRound?: string | null;
+};
 
 export type MyClubRole = {
   role: ClubOfficerRole;
@@ -128,11 +158,16 @@ export function buildMyClubView(input: {
   origin: string;
   now?: Date;
   timeZone?: string;
+  /** Officers trained in the previous round, by user id: that round's name (backlog 8.1). */
+  trainedLastRound?: ReadonlyMap<string, string>;
 }): MyClubView {
   const { row, viewerId, round } = input;
-  const person = (userId: string, name: string): MyClubPerson => ({
+  const person = (userId: string, name: string, outstanding = false): MyClubPerson => ({
     name: shortName(name),
     you: userId === viewerId,
+    ...(outstanding && input.trainedLastRound?.has(userId)
+      ? { trainedLastRound: input.trainedLastRound.get(userId) }
+      : {}),
   });
   const roles = row.roles.map((role) => ({
     role: role.role,
@@ -141,7 +176,7 @@ export function buildMyClubView(input: {
     people:
       role.status === "trained"
         ? role.trained.map((item) => person(item.userId, item.name))
-        : role.outstanding.map((item) => person(item.userId, item.name)),
+        : role.outstanding.map((item) => person(item.userId, item.name, true)),
   }));
   return {
     clubNumber: input.clubNumber,
@@ -199,7 +234,12 @@ export function emptyClubRow(clubNumber: string, clubName: string | null): ClubS
 export type MyClubResult =
   | { state: "not_officer"; missing: ("club" | "officer_role")[] }
   | { state: "no_round"; clubNumber: string; clubName: string | null }
-  | { state: "ok"; view: MyClubView };
+  | {
+      state: "ok";
+      view: MyClubView;
+      /** The reminder buttons, for a President or VP Education (with `withReminders`). */
+      reminders: ReturnType<typeof clubReminderActions> | null;
+    };
 
 async function db() {
   return (await import("@/lib/prisma")).prisma;
@@ -222,7 +262,13 @@ export async function loadCanViewClub(userId: string): Promise<boolean> {
  */
 export async function loadMyClub(
   userId: string,
-  options: { origin?: string; round?: RoundDates | null; now?: Date } = {},
+  options: {
+    origin?: string;
+    round?: RoundDates | null;
+    now?: Date;
+    /** Work out the reminder buttons too (the My club page; the dashboard card doesn't). */
+    withReminders?: boolean;
+  } = {},
 ): Promise<MyClubResult> {
   const prisma = await db();
   const user = await prisma.user.findUnique({
@@ -245,6 +291,24 @@ export async function loadMyClub(
     rows.find((item) => item.clubNumber === access.clubNumber) ??
     emptyClubRow(access.clubNumber, clubName);
   if (!row.clubName) row.clubName = clubName;
+  const outstandingIds = row.roles.flatMap((role) => role.outstanding.map((item) => item.userId));
+  const trainedLastRound = await loadTrainedLastRound(outstandingIds, round);
+  const now = options.now ?? new Date();
+  const reminders =
+    options.withReminders && canRemindOwnClub(user)
+      ? clubReminderActions({
+          club: row,
+          round,
+          last:
+            (await loadLastClubReminders(round.id, [access.clubNumber])).get(access.clubNumber) ??
+            null,
+          now,
+          timeZone: getTimeZone(),
+          origin: options.origin ?? "",
+          endpoint: OWN_CLUB_REMINDER_ENDPOINT,
+          viewerId: userId,
+        })
+      : null;
 
   return {
     state: "ok",
@@ -256,6 +320,62 @@ export async function loadMyClub(
       origin: options.origin ?? "",
       now: options.now,
       timeZone: getTimeZone(),
+      trainedLastRound,
     }),
+    reminders,
   };
+}
+
+/** Where a club officer's reminder goes (src/app/api/club/reminders). */
+export const OWN_CLUB_REMINDER_ENDPOINT = "/api/club/reminders";
+
+/** The round that ended last before `round` began, or null. */
+export function previousRound<T extends RoundDates>(rounds: T[], round: RoundDates): T | null {
+  const earlier = rounds
+    .filter((item) => item.endsOn.getTime() < round.startsOn.getTime())
+    .sort((a, b) => b.endsOn.getTime() - a.endsOn.getTime());
+  return earlier[0] ?? null;
+}
+
+/**
+ * Of these people, who finished officer training (online or credited in person) in the round
+ * before `round`, by user id, with that round's name.
+ */
+async function loadTrainedLastRound(
+  userIds: string[],
+  round: RoundDates,
+): Promise<Map<string, string>> {
+  const found = new Map<string, string>();
+  if (userIds.length === 0) return found;
+  const prisma = await db();
+  const rounds = await prisma.trainingRound.findMany();
+  const previous = previousRound(rounds, round);
+  if (!previous) return found;
+  const timeZone = getTimeZone();
+  // A day either side of the round's dates, then the exact rule (the district's time zone).
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const [completions, credits] = await Promise.all([
+    prisma.courseCompletion.findMany({
+      where: {
+        userId: { in: userIds },
+        course: { officerTraining: true },
+        completedAt: {
+          gte: new Date(previous.startsOn.getTime() - DAY_MS),
+          lt: new Date(previous.endsOn.getTime() + 2 * DAY_MS),
+        },
+      },
+      select: { userId: true, completedAt: true },
+    }),
+    prisma.trainingCredit.findMany({
+      where: { userId: { in: userIds }, roundId: previous.id },
+      select: { userId: true },
+    }),
+  ]);
+  for (const completion of completions) {
+    if (roundForCompletion([previous], completion.completedAt, timeZone)) {
+      found.set(completion.userId, previous.name);
+    }
+  }
+  for (const credit of credits) found.set(credit.userId, previous.name);
+  return found;
 }

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
+import { ClubReminderActions } from "@/components/admin/club-reminder-actions";
 import { CopyWhatsAppMessage } from "@/components/club/copy-whatsapp-message";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -22,8 +23,16 @@ const BADGE_VARIANT: Record<OfficerStatus, "default" | "secondary" | "outline"> 
   not_registered: "outline",
 };
 
+/** "Pieter v.d. M. (you), trained in Round 1, not yet this round" (backlog 8.1). */
 function peopleLabel(people: MyClubPerson[]): string {
-  return people.map((person) => (person.you ? `${person.name} (you)` : person.name)).join(", ");
+  return people
+    .map((person) => {
+      const name = person.you ? `${person.name} (you)` : person.name;
+      return person.trainedLastRound
+        ? `${name}, trained in ${person.trainedLastRound}, not yet this round`
+        : name;
+    })
+    .join("; ");
 }
 
 /**
@@ -36,7 +45,7 @@ export default async function MyClubPage() {
   const userId = session?.user?.id;
   if (!userId) redirect("/login");
 
-  const result = await loadMyClub(userId, { origin: await getAppOrigin() });
+  const result = await loadMyClub(userId, { origin: await getAppOrigin(), withReminders: true });
 
   if (result.state === "not_officer") {
     const needsClub = result.missing.includes("club");
@@ -149,12 +158,21 @@ export default async function MyClubPage() {
             <h3>Nudge your club</h3>
           </CardTitle>
           <CardDescription>
-            A message for your club's WhatsApp group with who still has to finish, by first name
-            only.
+            {result.reminders
+              ? "Email the officers who haven't finished (you see who it goes to and the message first), or copy a message for your club's WhatsApp group. Your Area Director can send the same email; it goes at most once every few days, whoever sends it."
+              : "A message for your club's WhatsApp group with who still has to finish, by first name only."}
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <CopyWhatsAppMessage message={view.whatsAppMessage} />
+          {result.reminders ? (
+            <ClubReminderActions
+              clubLabel={view.clubName ?? `club ${view.clubNumber}`}
+              clubNumber={view.clubNumber}
+              {...result.reminders}
+            />
+          ) : (
+            <CopyWhatsAppMessage message={view.whatsAppMessage} />
+          )}
         </CardContent>
       </Card>
     </div>

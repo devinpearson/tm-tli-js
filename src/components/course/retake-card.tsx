@@ -5,9 +5,24 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { cn } from "@/lib/utils";
 
-/** Offers to restart a completed officer-training course so it counts for the current round. */
-export function RetakeCard({ courseId, roundName }: { courseId: string; roundName: string }) {
+/**
+ * "Start again": restarts a completed officer-training course so it counts for the round open now
+ * (POST /api/courses/:id/retake), then refreshes the page. On the course page, the dashboard and
+ * the course list (backlog 8.1).
+ */
+export function RetakeButton({
+  courseId,
+  label = "Start again",
+  className,
+  variant = "default",
+}: {
+  courseId: string;
+  label?: string;
+  className?: string;
+  variant?: "default" | "outline";
+}) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -31,10 +46,49 @@ export function RetakeCard({ courseId, roundName }: { courseId: string; roundNam
   }
 
   return (
-    <Card>
+    <div className="space-y-2">
+      {error ? (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      ) : null}
+      <Button
+        type="button"
+        variant={variant}
+        className={cn("min-h-11 w-full md:w-auto", className)}
+        disabled={busy}
+        onClick={retake}
+      >
+        {busy ? "Restarting..." : label}
+      </Button>
+    </div>
+  );
+}
+
+/** Offers to restart a completed officer-training course so it counts for the current round. */
+export function RetakeCard({
+  courseId,
+  roundName,
+  courseTitle,
+  earlierRoundName,
+}: {
+  courseId: string;
+  roundName: string;
+  /** Given on the dashboard, where the card stands for a course: its title leads. */
+  courseTitle?: string;
+  /** The round the earlier completion counted for. */
+  earlierRoundName?: string | null;
+}) {
+  return (
+    <Card className={courseTitle ? "border-primary/30 bg-primary/5" : undefined}>
       <CardHeader>
-        <CardTitle className="text-base">Count this course for {roundName}</CardTitle>
+        <CardTitle className="text-base">
+          {courseTitle
+            ? `Count ${courseTitle} for ${roundName}`
+            : `Count this course for ${roundName}`}
+        </CardTitle>
         <CardDescription>
+          {earlierRoundName ? `You finished it in ${earlierRoundName}. ` : null}
           Officer training counts per training round. Start this course again to count it for{" "}
           {roundName}.
         </CardDescription>
@@ -44,19 +98,7 @@ export function RetakeCard({ courseId, roundName }: { courseId: string; roundNam
           Your lesson progress for this course starts from zero. Your earlier completion and its
           certificate are kept.
         </p>
-        {error ? (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        ) : null}
-        <Button
-          type="button"
-          className="min-h-11 w-full md:w-auto"
-          disabled={busy}
-          onClick={retake}
-        >
-          {busy ? "Restarting..." : "Start again"}
-        </Button>
+        <RetakeButton courseId={courseId} />
       </CardContent>
     </Card>
   );

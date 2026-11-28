@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { OfficerTrainingTag } from "@/components/course/officer-training-tag";
+import { RetakeButton } from "@/components/course/retake-card";
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button-link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -9,6 +10,7 @@ import { auth } from "@/lib/auth";
 import { formatStatus, getEstimatedDurationLabel } from "@/lib/courses";
 import { getLearnerCourses, type LearnerCourses } from "@/lib/queries";
 import { forWhomLabel } from "@/lib/recommendations";
+import { loadRetakeOffers, type RetakeOffer, retakeOfferText } from "@/lib/returning-officer";
 
 type Item = LearnerCourses["others"][number];
 
@@ -16,7 +18,10 @@ export default async function CoursesPage() {
   const session = await auth();
   if (!session?.user?.id) redirect("/login");
 
-  const { officerRole, recommended, others } = await getLearnerCourses(session.user.id);
+  const [{ officerRole, recommended, others }, retakes] = await Promise.all([
+    getLearnerCourses(session.user.id),
+    loadRetakeOffers(session.user.id),
+  ]);
 
   return (
     <div className="space-y-6">
@@ -44,7 +49,11 @@ export default async function CoursesPage() {
             Recommended for your role ({officerRole})
           </h3>
           {recommended.map((item) => (
-            <CourseCard key={item.course.id} item={item} />
+            <CourseCard
+              key={item.course.id}
+              item={item}
+              retake={retakes.get(item.course.id) ?? null}
+            />
           ))}
         </section>
       ) : null}
@@ -61,7 +70,11 @@ export default async function CoursesPage() {
             </h3>
           )}
           {others.map((item) => (
-            <CourseCard key={item.course.id} item={item} />
+            <CourseCard
+              key={item.course.id}
+              item={item}
+              retake={retakes.get(item.course.id) ?? null}
+            />
           ))}
         </section>
       ) : null}
@@ -69,7 +82,7 @@ export default async function CoursesPage() {
   );
 }
 
-function CourseCard({ item }: { item: Item }) {
+function CourseCard({ item, retake }: { item: Item; retake: RetakeOffer | null }) {
   const { course, state } = item;
   return (
     <Card>
@@ -98,7 +111,17 @@ function CourseCard({ item }: { item: Item }) {
           </div>
           <Progress value={state.percent} aria-label={`${course.title} progress`} />
         </div>
-        <ButtonLink href={`/courses/${course.slug}`} className="w-full">
+        {retake ? (
+          <div className="space-y-2">
+            <p className="text-sm">{retakeOfferText(retake)}</p>
+            <RetakeButton courseId={course.id} className="w-full md:w-full" />
+          </div>
+        ) : null}
+        <ButtonLink
+          href={`/courses/${course.slug}`}
+          variant={retake ? "outline" : "default"}
+          className="w-full"
+        >
           View course
         </ButtonLink>
       </CardContent>

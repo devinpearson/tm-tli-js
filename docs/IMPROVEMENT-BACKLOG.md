@@ -666,7 +666,7 @@ My club naming who is done, in progress or missing, the leader page's Act now or
 leader's own training card, Toastmasters' count with its date and reason, and the admin's
 completion history showing the club and role each completion was earned under.
 
-### 8.1 Bring returning officers into the new round (M)
+### 8.1 Bring returning officers into the new round (M) — done 28 November 2026
 
 Pieter's dashboard says "Start here: Area Director: Your First Club Visit", a course for another
 role, and lists his core course as "Completed on 10 July 2026" with nothing saying it counted for
@@ -681,6 +681,16 @@ his record.
 - My club says "Trained in Round 1, not yet this round" for that officer.
 - At the start of a round (or when the term changes), ask officers to confirm their role: "Still
   Club Secretary? Update your role after the elections."
+
+Built (src/lib/returning-officer.ts): "Start here" suggests what they've started, then courses for
+their role, then courses for everyone, never another role's course. With nothing started, an
+officer-training course completed in an earlier round comes first as "Count Club Officer
+Training: Core for Round 2" with Start again; the dashboard and course list say "Completed in
+Round 1. Start again so it counts for Round 2." with the button. My club says "trained in Round 1,
+not yet this round" (completions or in-person credits in the previous round). For the first 45
+days of a round, officers registered before it began are asked "Still Vice President
+Education?" until they answer "Yes, still …" or save their profile (User.roleConfirmedAt, with a
+migration).
 
 ### 8.2 Count Toastmasters' figure towards the goal (M) — done 28 November 2026
 
@@ -714,11 +724,16 @@ unreachable") for her Division Director. Notes exist, but nothing records a visi
 - The leader page says "Visits: 2 of 5 this round, 4 needed for Distinguished Area", and the
   Division Director sees it per area.
 
-### 8.4 Let club officers remind their own club (S–M)
+### 8.4 Let club officers remind their own club (S–M) — done 28 November 2026
 
 Pieter, as VP Education, wanted to chase his fellow officers by email, not only the WhatsApp
 message. The President and VP Education could send the same "Remind outstanding officers" email
 from My club, sharing the per-club limit with leaders so nobody gets it twice.
+
+Built: a club's President or VP Education gets "Remind outstanding officers" on My club, with the
+same preview, email, audit entry and per-club limit as leaders and admins
+(src/app/api/club/reminders, refused for other officers and other clubs). The sender is never
+emailed their own reminder, whoever sends it.
 
 ### 8.5 End sessions of deleted accounts (S) — done 28 November 2026
 
