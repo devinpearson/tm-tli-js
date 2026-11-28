@@ -4,7 +4,12 @@ import { OfficialAsOf } from "@/components/admin/official-as-of";
 import { ButtonLink } from "@/components/ui/button-link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { areaLabel } from "@/lib/club-sections";
-import { clubsReportHref, loadRoundOverview } from "@/lib/round-overview";
+import {
+  clubsReportHref,
+  isRoundEarly,
+  loadRoundOverview,
+  roundAgeText,
+} from "@/lib/round-overview";
 import {
   CLUB_OFFICER_ROLES,
   formatRoundDate,
@@ -98,7 +103,9 @@ export async function OverviewCurrentRound() {
     );
   }
 
-  const { round, daysLeft, endingSoon, summary, official, timeZone } = overview;
+  const { round, daysLeft, endingSoon, daysIn, summary, official, timeZone } = overview;
+  // A day into a round every club is short of the goal; don't call them at risk yet (8.8).
+  const early = isRoundEarly(daysIn);
   const ofClubs =
     summary.clubScope === "all"
       ? `of ${plural(summary.clubs, "club")}`
@@ -129,9 +136,13 @@ export async function OverviewCurrentRound() {
             note={ofClubs}
           />
           <Stat
-            label="Clubs at risk"
+            label={early ? "Below the goal so far" : "Clubs at risk"}
             value={summary.clubsAtRisk.toLocaleString("en")}
-            note={`0–${OFFICERS_TRAINED_GOAL - 1} roles trained; ${summary.clubsWithNoneTrained} with none`}
+            note={
+              early
+                ? `${roundAgeText(round.name, daysIn)}: too early to call clubs at risk`
+                : `0–${OFFICERS_TRAINED_GOAL - 1} roles trained; ${summary.clubsWithNoneTrained} with none`
+            }
           />
           <div className="col-span-2 md:col-span-1">
             <Stat

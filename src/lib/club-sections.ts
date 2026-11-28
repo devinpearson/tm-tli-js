@@ -4,7 +4,7 @@
  * - "Act now": below the goal, and someone registered hasn't finished or the club is one or two
  *   short of OFFICERS_TRAINED_GOAL. Fewest needed first, then most people outstanding.
  * - "At the goal": OFFICERS_TRAINED_GOAL or more roles trained.
- * - "Nobody on TLI yet": no registered officers and nothing trained; shown as one compact list
+ * - "No officers on TLI yet": no registered officers and nothing trained; shown as one compact list
  *   with a registration link to share.
  * - "Other clubs": the rest (registered people, none outstanding, three or more short), and the
  *   "No club given" bucket last.
@@ -48,6 +48,25 @@ export function areaLabel(place: Pick<ClubPlace, "division" | "area">): string |
   return `Area ${areaKey(place)}`;
 }
 
+/**
+ * Toastmasters' club status, said so a leader understands it (backlog 8.8): "Low" alone meant
+ * nothing to Ayesha. Null for an active club or an unknown status.
+ */
+export function clubStatusLabel(status: string | null | undefined): string | null {
+  const value = status?.trim();
+  if (!value || value.toLowerCase() === "active") return null;
+  switch (value.toLowerCase()) {
+    case "low":
+      return "Low membership (under 8 members)";
+    case "suspended":
+      return "Suspended by Toastmasters";
+    case "ineligible":
+      return "Ineligible (dues not paid)";
+    default:
+      return `Toastmasters status: ${value}`;
+  }
+}
+
 /** Nobody holding one of the club's roles is on TLI, and nothing is trained. */
 export function nobodyOnTli(row: Pick<SectionRow, "roles" | "trainedCount">): boolean {
   return row.trainedCount === 0 && row.roles.every((role) => role.status === "not_registered");
@@ -89,7 +108,7 @@ export type ClubSections<T> = {
 
 /**
  * Splits clubs into the four sections, each in its own order: "Act now" and "Other clubs"
- * closest to the goal first (the no-club bucket last), "At the goal" and "Nobody on TLI yet" by
+ * closest to the goal first (the no-club bucket last), "At the goal" and "No officers on TLI yet" by
  * area then name.
  */
 export function sectionClubs<T>(items: T[], rowOf: (item: T) => SectionRow): ClubSections<T> {

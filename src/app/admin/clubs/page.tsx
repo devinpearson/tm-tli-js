@@ -22,6 +22,7 @@ import {
 } from "@/lib/club-reminders";
 import { registrationInviteMessage, registrationUrl } from "@/lib/club-sections";
 import { loadClubStatusReport, summarizeClubStatus } from "@/lib/club-status";
+import { daysIntoRound, isRoundEarly, roundAgeText } from "@/lib/round-overview";
 import { dateKey, filterClubs, filterOptions, roundStatus } from "@/lib/training-rounds";
 
 function first(value: string | string[] | undefined): string {
@@ -215,7 +216,15 @@ export default async function AdminClubsPage({
           </ButtonLink>
         </CardContent>
       </Card>
-      <ClubReportSummary {...summarizeClubStatus(visible)} />
+      <ClubReportSummary
+        {...summarizeClubStatus(visible)}
+        earlyNote={
+          roundStatus(round, now, timeZone) === "current" &&
+          isRoundEarly(daysIntoRound(round, now, timeZone))
+            ? roundAgeText(round.name, daysIntoRound(round, now, timeZone))
+            : null
+        }
+      />
       <OfficialListNotice official={official} />
       <OfficialAsOf asOf={official.asOf} timeZone={timeZone} now={now} />
       <ClubReportList

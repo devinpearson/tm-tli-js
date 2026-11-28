@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   accountDeletionSummary,
+  adminExportFilename,
   deletionConfirmed,
   exportFilename,
   hasAcceptedCurrentTerms,
@@ -66,6 +67,14 @@ describe("accountDeletionSummary", () => {
     expect(accountDeletionSummary({ ...user, completions: 1 })).toContain("1 certificate deleted");
   });
 
+  test("names the admin who deleted it at the member's request (8.6)", () => {
+    expect(
+      accountDeletionSummary({ ...user, completions: 1, byAdmin: "Karin Admin <k@example.test>" }),
+    ).toBe(
+      "Karin Admin <k@example.test> deleted the account of Pat Lee <pat@example.test> (member PN-1) at their request. 1 certificate deleted with it.",
+    );
+  });
+
   test("leaves out certificates when there were none", () => {
     expect(accountDeletionSummary({ ...user, completions: 0 })).toBe(
       "Pat Lee <pat@example.test> (member PN-1) deleted their own account.",
@@ -77,4 +86,15 @@ test("exportFilename uses the UTC date", () => {
   expect(exportFilename(new Date("2026-11-26T23:30:00Z"))).toBe(
     "tli-training-data-2026-11-26.json",
   );
+});
+
+describe("adminExportFilename", () => {
+  test("names the member, keeping only safe characters", () => {
+    const now = new Date("2026-11-28T10:00:00Z");
+    expect(adminExportFilename("PN-02345671", now)).toBe(
+      "tli-training-data-PN-02345671-2026-11-28.json",
+    );
+    expect(adminExportFilename('../"x"', now)).toBe("tli-training-data-x-2026-11-28.json");
+    expect(adminExportFilename("", now)).toBe("tli-training-data-member-2026-11-28.json");
+  });
 });

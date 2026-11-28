@@ -1,9 +1,13 @@
 import { NextResponse } from "next/server";
 
+import { z } from "zod";
+
+import { deleteAccount } from "@/lib/account-data";
 import { requireAdmin } from "@/lib/admin";
 import { AUDIT_ACTIONS, findActor, recordAudit } from "@/lib/audit";
 import { auth } from "@/lib/auth";
 import { getClub, resolveClubSelection } from "@/lib/clubs";
+import { DELETION_MESSAGES } from "@/lib/legal";
 import { logger } from "@/lib/logger";
 import { validateAdditionalOfficerRoles } from "@/lib/officer-roles";
 import { prisma } from "@/lib/prisma";
@@ -89,4 +93,44 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   }
   if (result.changed) log.info("Profile corrected by an admin", { userId: id });
   return NextResponse.json({ ...result.user, changed: result.changed, verified: club.verified });
+}
+
+const deleteSchema = z.object({ confirmEmail: z.string().max(320) });
+
+/**
+ * DELETE /api/admin/users/:id: deletes a member's account at their request (a POPIA request made
+ * to the district, backlog 8.6). The admin types the member's email to confirm; audited in the
+ * admin's name. Admins delete their own account from their profile.
+ */
+export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const admin = await requireAdmin(await auth());
+  if (!admin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+
+  const { id } = await params;
+  const parsed = deleteSchema.safeParse(await request.json().catch(() => null));
+  const result = await deleteAccount({
+    userId: id,
+    confirmEmail: parsed.success ? parsed.data.confirmEmail : null,
+    byAdminId: admin.id,
+  });
+  const route = "/api/admin/users/[id]";
+  switch (result.status) {
+    case 200:
+      logger.info("Account deleted by an admin", { route, userId: id, adminId: admin.id });
+      return NextResponse.json({ success: true });
+    case 400:
+      return NextResponse.json(
+        { error: "Type their email address exactly as it appears on their profile to confirm." },
+        { status: 400 },
+      );
+    case 404:
+      return NextResponse.json({ error: "User not found" }, { status: 404 });
+    case 409:
+      return NextResponse.json({ error: DELETION_MESSAGES.lastAdmin }, { status: 409 });
+    case 422:
+      return NextResponse.json(
+        { error: "Delete your own account from your profile." },
+        { status: 400 },
+      );
+  }
 }

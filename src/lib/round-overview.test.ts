@@ -3,9 +3,13 @@ import { buildClubStatus } from "./club-status";
 import type { ListedClub } from "./clubs";
 import {
   clubsReportHref,
+  daysIntoRound,
+  isRoundEarly,
   isRoundEndingSoon,
   nextUpcomingRound,
+  ROUND_EARLY_DAYS,
   ROUND_ENDING_SOON_DAYS,
+  roundAgeText,
   summarizeRoundOverview,
 } from "./round-overview";
 import { CLUB_OFFICER_ROLES, type ReportCompletion } from "./training-rounds";
@@ -59,6 +63,27 @@ describe("isRoundEndingSoon", () => {
     expect(isRoundEndingSoon(1)).toBe(true);
     expect(isRoundEndingSoon(ROUND_ENDING_SOON_DAYS)).toBe(true);
     expect(isRoundEndingSoon(ROUND_ENDING_SOON_DAYS + 1)).toBe(false);
+  });
+});
+
+describe("early in a round (8.8)", () => {
+  const round = { startsOn: new Date("2026-11-27T00:00:00Z") };
+
+  test("counts whole days since the first day, in the district's time zone", () => {
+    expect(daysIntoRound(round, new Date("2026-11-27T08:00:00Z"))).toBe(0);
+    expect(daysIntoRound(round, new Date("2026-11-28T08:00:00Z"))).toBe(1);
+    // 23:30 UTC on the 27th is already the 28th in Johannesburg.
+    expect(daysIntoRound(round, new Date("2026-11-27T23:30:00Z"), "Africa/Johannesburg")).toBe(1);
+    expect(daysIntoRound(round, new Date("2026-11-20T08:00:00Z"))).toBe(0);
+  });
+
+  test("the first two weeks are early, and say how long the round has run", () => {
+    expect(isRoundEarly(1)).toBe(true);
+    expect(isRoundEarly(ROUND_EARLY_DAYS - 1)).toBe(true);
+    expect(isRoundEarly(ROUND_EARLY_DAYS)).toBe(false);
+    expect(roundAgeText("Round 2", 0)).toBe("Round 2 started today");
+    expect(roundAgeText("Round 2", 1)).toBe("Round 2 started yesterday");
+    expect(roundAgeText("Round 2", 5)).toBe("Round 2 started 5 days ago");
   });
 });
 

@@ -61,7 +61,10 @@ export default async function AdminUsersPage({
 }) {
   if (!(await requireAdmin(await auth()))) redirect("/dashboard");
 
-  const query = parseUserListQuery(await searchParams);
+  const params = await searchParams;
+  const query = parseUserListQuery(params);
+  // After deleting an account from a user's page (backlog 8.6).
+  const deleted = params.deleted === "1";
   const [{ users, pagination }, adminCount, checks] = await Promise.all([
     listUsersForAdmin(query),
     prisma.user.count({ where: { role: "ADMIN" } }),
@@ -113,10 +116,16 @@ export default async function AdminUsersPage({
         <h2 className="text-2xl font-semibold tracking-tight">Users</h2>
         <p className="mt-1 text-muted-foreground">
           Find anyone by name, email, member number or club. Open a person to see their training,
-          correct their club or officer role, give them Area or Division Director access, or merge a
-          duplicate account into theirs.
+          correct their club or officer role, give them Area or Division Director access, merge a
+          duplicate account into theirs, or handle their request for their data.
         </p>
       </div>
+
+      {deleted ? (
+        <p role="status" className="rounded-lg border p-3 text-sm font-medium">
+          The account was deleted. The audit log records it in your name.
+        </p>
+      ) : null}
 
       <UserChecksPanel duplicates={checks.duplicates} sharedOffices={checks.sharedOffices} />
 

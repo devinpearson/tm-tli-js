@@ -757,11 +757,17 @@ so a role change applies within a minute. The proxy now runs the full Auth.js se
 Node in Next.js 16), so the check clears the cookie there and a page never bounces between
 /login and /dashboard.
 
-### 8.6 Data requests handled by admins (S–M)
+### 8.6 Data requests handled by admins (S–M) — done 28 November 2026
 
 Members who email the district to have their data deleted or sent to them (POPIA) can't be helped
 by an admin: only the member can do either, from their own profile. Add both to the admin's user
 page, with a typed confirmation for deletion and an audit entry.
+
+Built: a "Data requests" card on the admin's user page. "Download their data" gives the same
+file as the profile's "Download my data" (GET /api/admin/users/:id/export, audited as "Member's
+data downloaded"); "Delete their account…" needs their email typed (DELETE /api/admin/users/:id),
+audited in the admin's name, and returns to Users with a confirmation. Admins delete their own
+account from their profile. Both share src/lib/account-data.ts with the member's own routes.
 
 ### 8.7 Reports that match the round (S) — done 28 November 2026
 
@@ -779,7 +785,7 @@ in TLI_TIME_ZONE, falls in the round, and the row then shows that completion. Da
 2026" in the district's time zone, each completion names its round, and the CSV has a Round column
 (its dates stay ISO for spreadsheets).
 
-### 8.8 Small things
+### 8.8 Small things — done 28 November 2026
 
 - The profile says "Member #PN-02345671 · LEARNER": the access level's internal name.
 - "Pieter van der Merwe" shows as "Pieter M."; surnames with particles (van der, de, du) should
@@ -791,6 +797,14 @@ in TLI_TIME_ZONE, falls in the round, and the row then shows that completion. Da
   it has been running instead of calling every club at risk.
 - The admin user page says "Area 02" where every other page says "Area C02".
 - After saving the profile, "Profile updated." is easy to miss at the end of a long form.
+
+Built: the profile says "Member #… · Admin" for admins and just the number otherwise; short names
+keep surname particles ("Pieter van der M."); the section is "No officers on TLI yet"; club
+statuses read "Low membership (under 8 members)", "Suspended by Toastmasters" and so on; for the
+first 14 days of a round the overview and Clubs page say "Below the goal so far" with "Round 2
+started yesterday" instead of "Clubs at risk"; the admin user page says "Area C02"; after saving,
+the button reads "Saved" with "Profile updated." just below it. Also: a finished round's badge
+says "Missed by 2" or "Met goal", not "Needs 2 more".
 
 ## Suggested order
 

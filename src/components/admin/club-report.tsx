@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/table";
 import { CLUB_NOTE_MAX_LENGTH, CLUB_TIMELINE_SHOWN, type TimelineEntry } from "@/lib/club-notes";
 import type { clubReminderActions } from "@/lib/club-reminders";
-import { areaLabel, sectionClubs } from "@/lib/club-sections";
+import { areaLabel, clubStatusLabel, sectionClubs } from "@/lib/club-sections";
 import {
   type ClubStatusRow,
   goalStatusLabel,
@@ -147,11 +147,14 @@ export function ClubReportSummary({
   clubsMeetingGoal,
   clubsAtRisk,
   clubsWithNoneTrained,
+  earlyNote,
 }: {
   clubs: number;
   clubsMeetingGoal: number;
   clubsAtRisk: number;
   clubsWithNoneTrained: number;
+  /** Early in the round (backlog 8.8): "Round 2 started yesterday", in place of "at risk". */
+  earlyNote?: string | null;
 }) {
   const tiles = [
     {
@@ -160,9 +163,11 @@ export function ClubReportSummary({
       note: `${OFFICERS_TRAINED_GOAL} or more of the 7 club officer roles trained this round.`,
     },
     {
-      label: "Clubs at risk",
+      label: earlyNote ? "Below the goal so far" : "Clubs at risk",
       value: clubsAtRisk,
-      note: `Fewer than ${OFFICERS_TRAINED_GOAL} roles trained, of ${clubs} club${clubs === 1 ? "" : "s"} listed.`,
+      note: earlyNote
+        ? `${earlyNote}: too early to call clubs at risk. ${clubs} club${clubs === 1 ? "" : "s"} listed.`
+        : `Fewer than ${OFFICERS_TRAINED_GOAL} roles trained, of ${clubs} club${clubs === 1 ? "" : "s"} listed.`,
     },
     {
       label: "Clubs with nobody trained",
@@ -285,16 +290,20 @@ function clubPlace(club: ClubStatusRow) {
     club.district && `District ${club.district}`,
     club.division && `Division ${club.division}`,
     areaLabel(club),
-    club.clubStatus && club.clubStatus !== "Active" ? club.clubStatus : null,
+    clubStatusLabel(club.clubStatus),
   ]
     .filter(Boolean)
     .join(" · ");
 }
 
-function GoalBadge({ club }: { club: ClubStatusRow }) {
+function GoalBadge({ club, finished = false }: { club: ClubStatusRow; finished?: boolean }) {
   if (!club.clubNumber) return <Badge variant="outline">Not counted</Badge>;
   // "by Toastmasters' count" when their count is the higher one (backlog 8.2).
-  return <Badge variant={club.meetsGoal ? "default" : "secondary"}>{goalStatusLabel(club)}</Badge>;
+  return (
+    <Badge variant={club.meetsGoal ? "default" : "secondary"}>
+      {goalStatusLabel(club, finished)}
+    </Badge>
+  );
 }
 
 /** "Visited 12 Nov 2026 · report sent" or "Not visited yet". */
@@ -469,10 +478,13 @@ function ClubTable({
   items,
   caption,
   context,
+  finished = false,
 }: {
   items: ClubReportItem[];
   caption: string;
   context?: OfficialCountContext;
+  /** The round has ended: each club's badge says met or missed. */
+  finished?: boolean;
 }) {
   return (
     <>
@@ -488,7 +500,7 @@ function ClubTable({
             <CardContent className="space-y-3">
               <div className="flex flex-wrap items-start gap-3 text-sm">
                 <TrainedCount club={item.club} context={context} />
-                <GoalBadge club={item.club} />
+                <GoalBadge club={item.club} finished={finished} />
               </div>
               <VisitLine item={item} />
               <RoleList club={item.club} />
@@ -532,7 +544,7 @@ function ClubTable({
                 </TableHead>
                 <TableCell className="space-y-2 whitespace-normal">
                   <TrainedCount club={item.club} context={context} />
-                  <GoalBadge club={item.club} />
+                  <GoalBadge club={item.club} finished={finished} />
                 </TableCell>
                 {item.club.roles.map((role) => (
                   <TableCell key={role.role} className="min-w-20 whitespace-normal">
@@ -628,7 +640,7 @@ function plural(count: number, one: string, many: string) {
 
 /**
  * The clubs in the order a leader acts on them (src/lib/club-sections.ts): "Act now", "At the
- * goal", "Nobody on TLI yet" (one compact list with the registration link to share) and "Other
+ * goal", "No officers on TLI yet" (one compact list with the registration link to share) and "Other
  * clubs".
  */
 export function ClubReportList({
@@ -676,6 +688,7 @@ export function ClubReportList({
             items={missed}
             caption="Clubs that missed goal 9 this round: officer training status per role"
             context={official}
+            finished
           />
         </Section>
         <Section
@@ -720,9 +733,9 @@ export function ClubReportList({
 
       <Section
         id="clubs-nobody-yet"
-        title="Nobody on TLI yet"
+        title="No officers on TLI yet"
         count={nobody}
-        description={`${nobody} ${plural(nobody, "club has", "clubs have")} nobody registered on TLI and nothing trained. Share the registration link with their officers; open a club to see its roles.`}
+        description={`${nobody} ${plural(nobody, "club has", "clubs have")} no club officers registered on TLI and nothing trained. Share the registration link with their officers; open a club to see its roles.`}
       >
         {invite ? (
           <div className="space-y-2 rounded-lg border border-dashed p-3 text-sm">
@@ -747,7 +760,7 @@ export function ClubReportList({
         ) : null}
         <CompactClubList
           items={sections.nobodyYet}
-          label="Clubs with nobody on TLI yet"
+          label="Clubs with no officers on TLI yet"
           context={official}
         />
       </Section>

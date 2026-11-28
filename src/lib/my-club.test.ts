@@ -16,7 +16,8 @@ import {
 describe("shortName", () => {
   test("first name and last initial", () => {
     expect(shortName("Pat President")).toBe("Pat P.");
-    expect(shortName("  Thandi   van der  merwe ")).toBe("Thandi M.");
+    // Surname particles stay (backlog 8.8).
+    expect(shortName("  Thandi   van der  merwe ")).toBe("Thandi van der M.");
   });
 
   test("a single name stays, nothing stays nothing", () => {

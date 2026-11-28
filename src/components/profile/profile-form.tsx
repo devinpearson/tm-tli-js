@@ -1,5 +1,6 @@
 "use client";
 
+import { CheckCircle2 } from "lucide-react";
 import { signOut } from "next-auth/react";
 import { useEffect, useState } from "react";
 
@@ -112,6 +113,12 @@ export function ProfileForm() {
     setMessage("Profile updated.");
   }
 
+  // Editing again after a save clears "Profile updated." and the button's "Saved".
+  function edit(next: NonNullable<typeof profile>) {
+    setMessage(null);
+    setProfile(next);
+  }
+
   if (loading) {
     return <p className="text-sm text-muted-foreground">Loading profile...</p>;
   }
@@ -133,7 +140,9 @@ export function ProfileForm() {
         <CardHeader>
           <CardTitle>Your details</CardTitle>
           <CardDescription>
-            Member #{profile.memberNumber} · {profile.role}
+            {/* Not the access level's internal name (backlog 8.8); admins are told they are. */}
+            Member #{profile.memberNumber}
+            {profile.role === "ADMIN" ? " · Admin" : ""}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -143,7 +152,7 @@ export function ProfileForm() {
               <Input
                 id="name"
                 value={profile.name}
-                onChange={(event) => setProfile({ ...profile, name: event.target.value })}
+                onChange={(event) => edit({ ...profile, name: event.target.value })}
               />
             </div>
             <div className="space-y-2">
@@ -164,7 +173,7 @@ export function ProfileForm() {
               <Label htmlFor="officerRole">Officer role</Label>
               <Select
                 value={profile.officerRole}
-                onValueChange={(value) => setProfile({ ...profile, officerRole: value ?? "" })}
+                onValueChange={(value) => edit({ ...profile, officerRole: value ?? "" })}
               >
                 <SelectTrigger id="officerRole" className="w-full" aria-label="Officer role">
                   <SelectValue placeholder="Select role" />
@@ -181,7 +190,7 @@ export function ProfileForm() {
             <AdditionalRolesField
               mainRole={profile.officerRole}
               value={profile.additionalOfficerRoles}
-              onChange={(roles) => setProfile({ ...profile, additionalOfficerRoles: roles })}
+              onChange={(roles) => edit({ ...profile, additionalOfficerRoles: roles })}
             />
             <div className="space-y-2">
               <Label htmlFor="termLabel">Term</Label>
@@ -189,7 +198,7 @@ export function ProfileForm() {
                 id="termLabel"
                 placeholder={toastmastersYear()}
                 value={profile.termLabel}
-                onChange={(event) => setProfile({ ...profile, termLabel: event.target.value })}
+                onChange={(event) => edit({ ...profile, termLabel: event.target.value })}
               />
             </div>
             <div className="space-y-1">
@@ -197,9 +206,7 @@ export function ProfileForm() {
                 <Checkbox
                   id="emailReminders"
                   checked={profile.emailReminders}
-                  onCheckedChange={(value) =>
-                    setProfile({ ...profile, emailReminders: value === true })
-                  }
+                  onCheckedChange={(value) => edit({ ...profile, emailReminders: value === true })}
                   aria-describedby="emailReminders-hint"
                   className="mt-1"
                 />
@@ -212,11 +219,31 @@ export function ProfileForm() {
                 emails and certificates are always sent.
               </p>
             </div>
-            {message ? <p className="text-sm text-primary">{message}</p> : null}
-            {error ? <p className="text-sm text-destructive">{error}</p> : null}
+            {error ? (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            ) : null}
             <Button type="submit" className="min-h-11 w-full" disabled={saving}>
-              {saving ? "Saving..." : "Save profile"}
+              {saving ? "Saving..." : message ? "Saved" : "Save profile"}
             </Button>
+            {/* Beside the button, where the eye is after pressing it (backlog 8.8). */}
+            <p
+              role="status"
+              aria-live="polite"
+              className={
+                message
+                  ? "flex items-center gap-2 rounded-lg border border-primary/40 bg-primary/10 p-3 text-sm font-medium text-primary"
+                  : "sr-only"
+              }
+            >
+              {message ? (
+                <>
+                  <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
+                  {message}
+                </>
+              ) : null}
+            </p>
           </form>
         </CardContent>
       </Card>

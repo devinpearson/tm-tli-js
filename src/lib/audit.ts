@@ -25,6 +25,8 @@ export const AUDIT_ACTIONS = {
   uploadDelete: "upload.delete",
   // Written when someone deletes their own account (src/app/api/account/route.ts).
   accountDelete: "account.delete",
+  // Written when an admin downloads a member's data for a data request (backlog 8.6).
+  accountExport: "account.export",
   // Written when someone reminds a club's officers about training (src/lib/club-reminders.ts).
   clubReminder: "club.reminder",
   // Written when an admin reminds district leaders to finish their training (src/lib/leader-reminders.ts).
@@ -69,6 +71,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   [AUDIT_ACTIONS.uploadCreate]: "File uploaded",
   [AUDIT_ACTIONS.uploadDelete]: "Upload deleted",
   [AUDIT_ACTIONS.accountDelete]: "Account deleted",
+  [AUDIT_ACTIONS.accountExport]: "Member's data downloaded",
   [AUDIT_ACTIONS.clubReminder]: "Club reminder sent",
   [AUDIT_ACTIONS.leaderReminder]: "Leader reminder sent",
   [AUDIT_ACTIONS.leaderScopeGrant]: "Leader access granted",

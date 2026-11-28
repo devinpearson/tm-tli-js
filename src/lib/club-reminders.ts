@@ -97,12 +97,43 @@ export function firstName(name: string): string {
 }
 
 /** "Pat P.": first name and last initial, for other people's names. A single name stays as is. */
+/** Words that belong to a surname: van der Merwe, de Villiers, du Plessis, von Wielligh. */
+const SURNAME_PARTICLES = new Set([
+  "van",
+  "der",
+  "den",
+  "de",
+  "du",
+  "da",
+  "das",
+  "dos",
+  "di",
+  "del",
+  "della",
+  "la",
+  "le",
+  "von",
+  "zu",
+  "ter",
+  "ten",
+  "te",
+  "'t",
+  "bin",
+  "ibn",
+  "al",
+]);
+
 export function shortName(name: string | null | undefined): string {
   const parts = (name ?? "").trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return "";
   if (parts.length === 1) return parts[0];
+  // "Pieter van der Merwe" is "Pieter van der M.", not "Pieter M." (backlog 8.8): the particles
+  // before the surname stay as written.
+  let start = parts.length - 1;
+  while (start > 1 && SURNAME_PARTICLES.has(parts[start - 1].toLocaleLowerCase())) start -= 1;
+  const particles = parts.slice(start, parts.length - 1);
   const initial = Array.from(parts[parts.length - 1])[0]?.toLocaleUpperCase() ?? "";
-  return `${parts[0]} ${initial}.`;
+  return [parts[0], ...particles, `${initial}.`].join(" ");
 }
 
 /** A reminder sent this many minutes ago or less reads "just now". */

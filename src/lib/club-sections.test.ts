@@ -4,6 +4,7 @@ import {
   areaLabel,
   closestToGoalClubs,
   clubSection,
+  clubStatusLabel,
   nobodyOnTli,
   registrationInviteMessage,
   registrationUrl,
@@ -103,6 +104,17 @@ describe("areaLabel", () => {
     expect(areaLabel({ division: null, area: "01" })).toBe("Area 01");
     expect(areaLabel({ division: "D", area: null })).toBeNull();
     expect(areaLabel({ division: "D", area: " " })).toBeNull();
+  });
+});
+
+describe("clubStatusLabel", () => {
+  test("explains Toastmasters' club statuses; nothing for an active club", () => {
+    expect(clubStatusLabel("Low")).toBe("Low membership (under 8 members)");
+    expect(clubStatusLabel("Suspended")).toBe("Suspended by Toastmasters");
+    expect(clubStatusLabel("Ineligible")).toBe("Ineligible (dues not paid)");
+    expect(clubStatusLabel("Chartered")).toBe("Toastmasters status: Chartered");
+    expect(clubStatusLabel("Active")).toBeNull();
+    expect(clubStatusLabel(null)).toBeNull();
   });
 });
 

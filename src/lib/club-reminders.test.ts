@@ -266,6 +266,15 @@ describe("remindedPeopleLabel", () => {
     ).toBe("Ann P. (Club President), Nomsa D. (Club Secretary and Club Treasurer)");
     expect(shortName("Cher")).toBe("Cher");
   });
+
+  test("keeps surname particles (8.8)", () => {
+    expect(shortName("Pieter van der Merwe")).toBe("Pieter van der M.");
+    expect(shortName("Anri du Plessis")).toBe("Anri du P.");
+    expect(shortName("Jan de Villiers")).toBe("Jan de V.");
+    expect(shortName("Mary Anne Smith")).toBe("Mary S.");
+    // A first name that happens to be a particle stays the first name.
+    expect(shortName("De Wet")).toBe("De W.");
+  });
 });
 
 describe("clubReminderActions with nobody to remind", () => {

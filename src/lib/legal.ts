@@ -66,21 +66,32 @@ export const DELETION_MESSAGES = {
 
 /**
  * The audit log's line for a deleted account; `person` is personLabel() from src/lib/audit.ts.
- * Only the person's own details.
+ * Only the person's own details, and the admin's when an admin deleted it for them.
  */
 export function accountDeletionSummary(input: {
   person: string;
   memberNumber: string;
   completions: number;
+  /** The admin who deleted it at the member's request (personLabel), if it wasn't the member. */
+  byAdmin?: string;
 }): string {
   const certificates =
     input.completions > 0
       ? ` ${input.completions} certificate${input.completions === 1 ? "" : "s"} deleted with it.`
       : "";
+  if (input.byAdmin) {
+    return `${input.byAdmin} deleted the account of ${input.person} (member ${input.memberNumber}) at their request.${certificates}`;
+  }
   return `${input.person} (member ${input.memberNumber}) deleted their own account.${certificates}`;
 }
 
 /** The download's file name, e.g. tli-training-data-2026-11-26.json. */
 export function exportFilename(now: Date = new Date()): string {
   return `tli-training-data-${now.toISOString().slice(0, 10)}.json`;
+}
+
+/** An admin's download of a member's data: tli-training-data-PN-02345671-2026-11-28.json. */
+export function adminExportFilename(memberNumber: string, now: Date = new Date()): string {
+  const safe = memberNumber.replace(/[^A-Za-z0-9-]/g, "").slice(0, 40) || "member";
+  return `tli-training-data-${safe}-${now.toISOString().slice(0, 10)}.json`;
 }

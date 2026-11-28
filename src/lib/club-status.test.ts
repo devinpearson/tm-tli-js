@@ -540,4 +540,13 @@ describe("goal 9 by the higher count (backlog 8.2)", () => {
     expect(ahead).toMatchObject({ goalCount: 3, goalSource: "tli", needed: 1, meetsGoal: false });
     expect(goalStatusLabel(ahead)).toBe("Needs 1 more");
   });
+
+  test("a finished round says met or missed", () => {
+    const row = { meetsGoal: false, needed: 2, goalSource: "toastmasters" as const };
+    expect(goalStatusLabel(row, true)).toBe("Missed by 2 (Toastmasters' count)");
+    expect(goalStatusLabel({ ...row, goalSource: "tli" }, true)).toBe("Missed by 2");
+    expect(goalStatusLabel({ meetsGoal: true, needed: 0, goalSource: "tli" }, true)).toBe(
+      "Met goal",
+    );
+  });
 });

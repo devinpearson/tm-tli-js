@@ -149,9 +149,18 @@ export function goalCount(
 /** "Needs 3 more" / "Meets goal", with "by Toastmasters' count" when theirs decided it. */
 export function goalStatusLabel(
   row: Pick<ClubStatusRow, "meetsGoal" | "needed" | "goalSource">,
+  /** The round has ended: "Met goal" or "Missed by 2", not "Needs 2 more" (backlog 8.8). */
+  finished = false,
 ): string {
-  const base = row.meetsGoal ? "Meets goal" : `Needs ${row.needed} more`;
-  return row.goalSource === "toastmasters" ? `${base} by Toastmasters' count` : base;
+  const base = finished
+    ? row.meetsGoal
+      ? "Met goal"
+      : `Missed by ${row.needed}`
+    : row.meetsGoal
+      ? "Meets goal"
+      : `Needs ${row.needed} more`;
+  if (row.goalSource !== "toastmasters") return base;
+  return finished ? `${base} (Toastmasters' count)` : `${base} by Toastmasters' count`;
 }
 
 /** Trained only through in-person credits (nobody in the role finished a course online). */

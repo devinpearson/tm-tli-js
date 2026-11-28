@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
+import { DataRequests } from "@/components/admin/data-requests";
 import { LeaderAccess } from "@/components/admin/leader-access";
 import { MergeAccounts } from "@/components/admin/merge-accounts";
 import { TrainingCredits } from "@/components/admin/training-credits";
@@ -9,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireAdmin } from "@/lib/admin";
 import { auth } from "@/lib/auth";
+import { areaLabel } from "@/lib/club-sections";
 import { formatStatus } from "@/lib/courses";
 import { loadLeaderScopes, scopeLabelWithDistrict, suggestedScope } from "@/lib/leader-scopes";
 import { formatOfficerRoles } from "@/lib/officer-roles";
@@ -36,7 +38,8 @@ function formatDay(date: Date, timeZone: string) {
 
 /**
  * One person, for admins: their profile at a glance, their training history, correcting their
- * club and officer role, training credits, leader access, and merging a duplicate account in.
+ * club and officer role, training credits, leader access, merging a duplicate account in, and a
+ * member's data requests (download, deletion).
  */
 export default async function AdminUserPage({
   params,
@@ -45,7 +48,8 @@ export default async function AdminUserPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  if (!(await requireAdmin(await auth()))) redirect("/dashboard");
+  const admin = await requireAdmin(await auth());
+  if (!admin) redirect("/dashboard");
 
   const { id } = await params;
   // "Review merge" from the users list's checks (backlog 7.8) picks the duplicate already.
@@ -123,7 +127,8 @@ export default async function AdminUserPage({
       [
         user.district && `District ${user.district}`,
         user.division && `Division ${user.division}`,
-        user.area && `Area ${user.area}`,
+        // "Area C02", as every other page writes it (backlog 8.8).
+        areaLabel(user),
       ]
         .filter(Boolean)
         .join(" · ") || "Not given",
@@ -304,6 +309,13 @@ export default async function AdminUserPage({
       <div id="merge" className="scroll-mt-20">
         <MergeAccounts userId={user.id} userName={user.name} initialDuplicate={mergeWith} />
       </div>
+      <DataRequests
+        userId={user.id}
+        userName={user.name}
+        email={user.email}
+        completions={history.completions.length}
+        isSelf={user.id === admin.id}
+      />
     </div>
   );
 }

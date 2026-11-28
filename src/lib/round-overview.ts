@@ -35,6 +35,37 @@ export function isRoundEndingSoon(daysLeft: number): boolean {
   return daysLeft <= ROUND_ENDING_SOON_DAYS;
 }
 
+/**
+ * For this many days after a round opens, clubs short of the goal aren't "at risk" yet: a day into
+ * Round 2 every club is (backlog 8.8). The overview says how long the round has run instead.
+ */
+export const ROUND_EARLY_DAYS = 14;
+
+/** Whole days since the round's first day, in `timeZone`: 0 on the first day. */
+export function daysIntoRound(
+  round: Pick<RoundDates, "startsOn">,
+  now: Date = new Date(),
+  timeZone: string = DEFAULT_TIME_ZONE,
+): number {
+  const today = Date.parse(`${localDateKey(now, timeZone)}T00:00:00Z`);
+  return Math.max(
+    0,
+    Math.round((today - Date.parse(`${dateKey(round.startsOn)}T00:00:00Z`)) / 86_400_000),
+  );
+}
+
+/** The round has been open fewer than ROUND_EARLY_DAYS days. */
+export function isRoundEarly(daysIn: number): boolean {
+  return daysIn < ROUND_EARLY_DAYS;
+}
+
+/** "Round 2 started today", "… yesterday", "… 5 days ago". */
+export function roundAgeText(roundName: string, daysIn: number): string {
+  if (daysIn <= 0) return `${roundName} started today`;
+  if (daysIn === 1) return `${roundName} started yesterday`;
+  return `${roundName} started ${daysIn} days ago`;
+}
+
 /** The next round to start after today, or null. */
 export function nextUpcomingRound<T extends RoundDates>(
   rounds: T[],
@@ -114,6 +145,8 @@ export type RoundOverview =
       round: RoundDates;
       daysLeft: number;
       endingSoon: boolean;
+      /** Days since the round opened (0 on its first day). */
+      daysIn: number;
       timeZone: string;
       official: OfficialListState;
       summary: RoundOverviewSummary;
@@ -137,6 +170,7 @@ export async function loadRoundOverview(now: Date = new Date()): Promise<RoundOv
     round,
     daysLeft,
     endingSoon: isRoundEndingSoon(daysLeft),
+    daysIn: daysIntoRound(round, now, timeZone),
     timeZone,
     official,
     summary: summarizeRoundOverview(rows, official),
