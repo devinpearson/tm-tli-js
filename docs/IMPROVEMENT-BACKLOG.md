@@ -806,6 +806,100 @@ started yesterday" instead of "Clubs at risk"; the admin user page says "Area C0
 the button reads "Saved" with "Profile updated." just below it. Also: a finished round's badge
 says "Missed by 2" or "Met goal", not "Needs 2 more".
 
+## Wave 9: fourth persona walk-through (28 November 2026)
+
+Three more personas used the app in the browser after wave 8, with demo data in Division C of
+District 74 (21 real clubs from the reports API in four areas, Round 1 finished and Round 2 a day
+old, a short officer-training course with a video, a reading and a quiz, officers trained or
+started at four clubs, two club visits and a note in Area C02). Two persona agents described what
+they'd expect first:
+
+- **Sipho**, 34, newly elected Treasurer of The Breakfast Club, on a budget Android phone with
+  little data: registered from his VP Education's WhatsApp link, took the course, got the
+  certificate.
+- **Marlene**, Division C Director on a laptop, with a district council meeting next week and
+  first-round club visits due on 30 November: wants one table per area for council and to know
+  which Area Directors need a nudge.
+- **Lerato**, the Program Quality Director (admin): built a Treasurer course for Round 2 in the
+  course editor.
+
+What worked well: registering and signing in on a phone in a few steps; "Start here" going
+straight to the officer course; "10 sec video · about 2 MB on mobile data" and the course's
+total; progress saved after the video; quiz feedback with the right answer; "Counted for Club
+Treasurer in Round 2 · The Breakfast Club Toastmasters is now 1 of 7, needs 3 more"; the leader
+page's Area Directors card ("1 of 4 trained, 25%, target 85%"), visits per area, club statuses in
+words and Round 1's met/missed view; the course editor's help text, autosave and reading time.
+
+### 9.1 Registering for the first time (S)
+
+Sipho had to know his member number without being told where to find it, the form calls the club
+"(optional)" though he's a club officer, and searching "Breakfast" lists breakfast clubs in
+Districts 60, 70 and 76 before his own (he found it by number). The club result says "Area 02"
+where the rest of the app says "Area C02". The sign-in email doesn't say there's no password or to
+open the link in the phone's browser rather than inside WhatsApp or Gmail.
+
+- Say where to find the member number (Toastmasters profile, membership card) beside the field.
+- Require the club when a club officer role is chosen; "optional" only for district roles.
+- Rank club search results in the district TLI serves (TLI's own district) first; "Area C02".
+- One line in the sign-in and confirmation emails: no password; open the link in your browser.
+
+### 9.2 Club and role on the certificate (S)
+
+Sipho's certificate names him, the course, the date and the round, but not his club or his role,
+which his VP Education and Toastmasters ask about. The completion record has both.
+
+- Print "as Club Treasurer of The Breakfast Club Toastmasters" (the completion's snapshot) on the
+  certificate page, the PDF and /verify; nothing when no club was given.
+
+### 9.3 A council summary for Division Directors (M)
+
+Marlene's report to council is one row per area: Area Director (and whether they're trained),
+clubs at the goal, clubs with no officers on TLI, visits with the 75% line, and a division total.
+The page has these in three places ("By area", the tiles, the Area Directors card), the visits tile
+doesn't say the first round is due in two days, and "Act now" mixes areas, so she can't see which
+Area Director's clubs have had no reminder, note or visit lately.
+
+- One "By area" table: Area Director (trained or not), clubs, at the goal, no officers on TLI,
+  visited "2 of 5 (40%, 4 needed)", last follow-up (latest reminder, note or visit), and a
+  Division total row; "Copy for council" and a CSV of it.
+- Visits: "due 30 November · 2 days left" while a visit round is open.
+- Group "Act now" by area for Division Directors (or an area filter that remembers itself).
+
+### 9.4 The leader page early in a round and after it (S)
+
+A day into Round 2 the leader page still says "Clubs needing help: 21" (8.8 fixed only the admin
+pages). Willem, Cape Town Club's President, trained in Round 1, but shows as "Registered, not
+started" with nothing about last round (My club says so since 8.1). Looking back at Round 1, the
+officers who trained in Round 2 show as "Registered, not started": today's status, not the
+round's.
+
+- The leader tiles get the admin's early-round wording ("Round 2 started yesterday").
+- "Trained in Round 1, not yet this round" for officers trained last round.
+- In a finished round, roles not trained say "Not trained in this round", not today's status.
+
+### 9.5 Leader CSV (S)
+
+The leader CSV writes the area as "01" (Marlene pastes it into slides) and has no visits.
+
+- Area as "C01"; add "Visited on" and "Visit report sent" for the visit round shown.
+
+### 9.6 Launching a course (S–M)
+
+Lerato built a Treasurer course, but publishing it tells no one: Treasurers who registered before
+it existed only find it if they look. The publishing schedule is in UTC while every other date is
+in the district's time zone.
+
+- On publishing a course with target roles, offer "Email the 12 registered Club Treasurers" once
+  (reminder emails respected, audited), with a preview like club reminders.
+- Schedule in TLI_TIME_ZONE.
+
+### 9.7 Small things
+
+- The editor's "Add lesson" selects (module, lesson type, video host) have no labels, so screen
+  readers announce only the selected value.
+- The courses list's "5 of 13 learners have completed it" counts every round; for officer-training
+  courses, say how many completed it this round.
+
 ## Suggested order
 
 1. Wave 1 first: 1.1 and 1.3 are the ones that undermine the completion record.
