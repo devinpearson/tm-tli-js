@@ -67,7 +67,13 @@ export type LeaderPerson = RoleHolder & {
   scopes: LeaderScopeFields[];
 };
 
-export type TrackCourse = { id: string; title: string; targetRoles: readonly string[] };
+export type TrackCourse = {
+  id: string;
+  title: string;
+  targetRoles: readonly string[];
+  /** For linking to the course; optional so tests can leave it out. */
+  slug?: string;
+};
 
 export type LeaderRoleResult = {
   role: LeaderTrackRole;
@@ -87,6 +93,8 @@ export type LeaderTrackRow = {
   roles: LeaderRoleResult[];
   /** "Area D01 Director, District 74", ... */
   scopeLabels: string[];
+  /** Their leader access, for placing them on the roster (src/lib/leader-roster.ts). */
+  scopes: LeaderScopeFields[];
   status: LeaderTrackStatus;
   coursesDone: number;
   coursesTotal: number;
@@ -204,6 +212,7 @@ export function buildLeaderTrack(input: {
       area: person.area,
       roles,
       scopeLabels: person.scopes.map(scopeLabelWithDistrict),
+      scopes: person.scopes,
       status: combine(roles.map((role) => role.status)),
       coursesDone: [...distinct.values()].filter((course) => course.done).length,
       coursesTotal: distinct.size,
@@ -342,7 +351,7 @@ export async function loadLeaderTrack() {
     prisma.course.findMany({
       where: { published: true, targetRoles: { hasSome: roles } },
       orderBy: { title: "asc" },
-      select: { id: true, title: true, targetRoles: true },
+      select: { id: true, title: true, slug: true, targetRoles: true },
     }),
   ]);
 

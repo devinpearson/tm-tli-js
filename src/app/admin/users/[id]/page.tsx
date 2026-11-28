@@ -38,10 +38,33 @@ function formatDay(date: Date, timeZone: string) {
  * One person, for admins: their profile at a glance, their training history, correcting their
  * club and officer role, training credits, leader access, and merging a duplicate account in.
  */
-export default async function AdminUserPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function AdminUserPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   if (!(await requireAdmin(await auth()))) redirect("/dashboard");
 
   const { id } = await params;
+  // "Review merge" from the users list's checks (backlog 7.8) picks the duplicate already.
+  const mergeWithParam = (await searchParams).mergeWith;
+  const mergeWithId = Array.isArray(mergeWithParam) ? mergeWithParam[0] : mergeWithParam;
+  const mergeWith =
+    mergeWithId && mergeWithId !== id
+      ? await prisma.user.findUnique({
+          where: { id: mergeWithId },
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            memberNumber: true,
+            clubNumber: true,
+            role: true,
+          },
+        })
+      : null;
   const user = await prisma.user.findUnique({
     where: { id },
     select: {
@@ -278,7 +301,9 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
         scopes={scopes.map((scope) => ({ id: scope.id, label: scopeLabelWithDistrict(scope) }))}
         suggestion={suggestedScope(user)}
       />
-      <MergeAccounts userId={user.id} userName={user.name} />
+      <div id="merge" className="scroll-mt-20">
+        <MergeAccounts userId={user.id} userName={user.name} initialDuplicate={mergeWith} />
+      </div>
     </div>
   );
 }

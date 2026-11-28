@@ -61,20 +61,22 @@ model User {
   createdAt              DateTime  @default(now())
   updatedAt              DateTime  @updatedAt
 
-  accounts        Account[]
-  sessions        Session[]
-  courseProgress  CourseProgress[]
-  lessonProgress  LessonProgress[]
-  completions     CourseCompletion[]
-  auditEntries    AuditLog[]         @relation("AuditActor")
-  uploads         Upload[]
-  quizAttempts    QuizAttempt[]
-  leaderScopes    LeaderScope[]      @relation("LeaderScopeUser")
-  clubReminders   ClubReminder[]
-  trainingCredits TrainingCredit[]   @relation("TrainingCreditUser")
-  creditsGranted  TrainingCredit[]   @relation("TrainingCreditGrantor")
-  roundSnapshots  RoundSnapshot[]
-  clubNotes       ClubNote[]         @relation("ClubNoteAuthor")
+  accounts                Account[]
+  sessions                Session[]
+  courseProgress          CourseProgress[]
+  lessonProgress          LessonProgress[]
+  completions             CourseCompletion[]
+  auditEntries            AuditLog[]         @relation("AuditActor")
+  uploads                 Upload[]
+  quizAttempts            QuizAttempt[]
+  leaderScopes            LeaderScope[]      @relation("LeaderScopeUser")
+  clubReminders           ClubReminder[]
+  trainingCredits         TrainingCredit[]   @relation("TrainingCreditUser")
+  creditsGranted          TrainingCredit[]   @relation("TrainingCreditGrantor")
+  roundSnapshots          RoundSnapshot[]
+  clubNotes               ClubNote[]         @relation("ClubNoteAuthor")
+  leaderRemindersReceived LeaderReminder[]   @relation("LeaderReminderTo")
+  leaderRemindersSent     LeaderReminder[]   @relation("LeaderReminderBy")
 }
 
 model Account {
@@ -528,4 +530,20 @@ model ClubNote {
   author User? @relation("ClubNoteAuthor", fields: [authorId], references: [id], onDelete: SetNull)
 
   @@index([clubNumber, createdAt])
+}
+
+/// A district leader reminded to finish the courses for their leader roles (backlog 7.7), from
+/// /admin/leaders. One row per leader emailed; someone reminded in the last few days is skipped.
+model LeaderReminder {
+  id         String   @id @default(cuid())
+  userId     String
+  sentById   String?
+  /// The sender's name at the time, so the entry stays readable without the account.
+  sentByName String
+  createdAt  DateTime @default(now())
+
+  user   User  @relation("LeaderReminderTo", fields: [userId], references: [id], onDelete: Cascade)
+  sentBy User? @relation("LeaderReminderBy", fields: [sentById], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
 }

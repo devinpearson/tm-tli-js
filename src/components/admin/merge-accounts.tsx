@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -56,7 +56,16 @@ function plural(n: number, one: string, many = `${one}s`) {
  * preview what moves and what conflicts, and confirm by typing the duplicate's email. Uses
  * GET /api/admin/users (search), GET and POST /api/admin/users/:id/merge.
  */
-export function MergeAccounts({ userId, userName }: { userId: string; userName: string }) {
+export function MergeAccounts({
+  userId,
+  userName,
+  initialDuplicate = null,
+}: {
+  userId: string;
+  userName: string;
+  /** Chosen already (a "Review merge" link from the users list): its preview loads at once. */
+  initialDuplicate?: Candidate | null;
+}) {
   const router = useRouter();
   const formId = useId();
   const [search, setSearch] = useState("");
@@ -66,6 +75,7 @@ export function MergeAccounts({ userId, userName }: { userId: string; userName: 
   const [busy, setBusy] = useState<"search" | "preview" | "merge" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const previewed = useRef(false);
 
   async function find(event: React.FormEvent) {
     event.preventDefault();
@@ -115,6 +125,14 @@ export function MergeAccounts({ userId, userName }: { userId: string; userName: 
       setBusy(null);
     }
   }
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, for the duplicate in the link
+  useEffect(() => {
+    if (!initialDuplicate || previewed.current) return;
+    previewed.current = true;
+    setCandidates([initialDuplicate]);
+    void choose(initialDuplicate);
+  }, []);
 
   async function merge(event: React.FormEvent) {
     event.preventDefault();

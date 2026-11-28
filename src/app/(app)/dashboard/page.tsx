@@ -18,10 +18,13 @@ import {
   getContinueTarget,
   getEstimatedDurationLabel,
 } from "@/lib/courses";
+import { leaderDashboardSummary, roundBannerAudience } from "@/lib/dashboard-summary";
+import { leaderSummary, loadLeaderView } from "@/lib/leader-scopes";
 import { loadMyClub } from "@/lib/my-club";
+import { prisma } from "@/lib/prisma";
 import { getLearnerCourses, type LearnerCourses } from "@/lib/queries";
 import { forWhomLabel } from "@/lib/recommendations";
-import { getCurrentRound, getTimeZone } from "@/lib/training-rounds";
+import { clubOfficerRoles, getCurrentRound, getTimeZone } from "@/lib/training-rounds";
 
 type Item = LearnerCourses["others"][number];
 
@@ -74,7 +77,23 @@ export default async function DashboardPage() {
   const firstName = session.user.name?.split(" ")[0];
   const round = await getCurrentRound();
   // Club officers see how their club is doing this round (names and statuses are on /club).
-  const myClub = round ? await loadMyClub(userId, { round }) : null;
+  const [myClub, profile, leaderView] = await Promise.all([
+    round ? loadMyClub(userId, { round }) : null,
+    prisma.user.findUnique({
+      where: { id: userId },
+      select: { officerRole: true, additionalOfficerRoles: true },
+    }),
+    // Area and Division Directors get a short summary of their clubs (backlog 7.7).
+    round ? loadLeaderView(userId, { roundId: round.id }) : null,
+  ]);
+  const leaderCard =
+    leaderView?.round && leaderView.rows
+      ? leaderDashboardSummary(leaderView.scopes, leaderSummary(leaderView.rows))
+      : null;
+  const bannerAudience = roundBannerAudience({
+    clubOfficer: clubOfficerRoles(profile).length > 0,
+    leader: Boolean(leaderView),
+  });
 
   return (
     <div className="space-y-6">
@@ -90,7 +109,26 @@ export default async function DashboardPage() {
         </p>
       </div>
 
-      {round ? <RoundBanner round={round} timeZone={getTimeZone()} /> : null}
+      {round ? (
+        <RoundBanner round={round} timeZone={getTimeZone()} audience={bannerAudience} />
+      ) : null}
+
+      {leaderCard ? (
+        <Card>
+          <CardHeader>
+            <CardDescription>{leaderCard.title}</CardDescription>
+            <CardTitle>
+              <h3>{leaderCard.headline}</h3>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3 text-sm">
+            <p className="text-muted-foreground">{leaderCard.detail}</p>
+            <ButtonLink href="/leader" variant="outline" className="w-full md:w-auto">
+              Open {leaderCard.linkLabel}
+            </ButtonLink>
+          </CardContent>
+        </Card>
+      ) : null}
 
       {myClub?.state === "ok" ? <MyClubCard view={myClub.view} /> : null}
 

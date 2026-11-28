@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
+import { UserChecksPanel } from "@/components/admin/user-checks-panel";
 import { UserRoleControl } from "@/components/admin/user-role-control";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -40,6 +41,7 @@ import {
   USER_SORTS,
   userListQueryString,
 } from "@/lib/user-admin";
+import { loadUserChecks } from "@/lib/user-checks";
 
 const SELECT_CLASS =
   "min-h-11 w-full rounded-lg border border-input bg-transparent px-2.5 text-base md:text-sm";
@@ -60,9 +62,10 @@ export default async function AdminUsersPage({
   if (!(await requireAdmin(await auth()))) redirect("/dashboard");
 
   const query = parseUserListQuery(await searchParams);
-  const [{ users, pagination }, adminCount] = await Promise.all([
+  const [{ users, pagination }, adminCount, checks] = await Promise.all([
     listUsersForAdmin(query),
     prisma.user.count({ where: { role: "ADMIN" } }),
+    loadUserChecks(),
   ]);
   const adminEmails = parseAdminEmails();
   const timeZone = getTimeZone();
@@ -78,8 +81,18 @@ export default async function AdminUsersPage({
       club: clubLabel(user) ?? "No club",
       lastActivity: user.lastActivityAt ? dayFormat.format(user.lastActivityAt) : "No activity",
       leader: user._count.leaderScopes > 0,
+      possibleDuplicate: checks.flagged.duplicate.has(user.id),
+      sharedOffice: checks.flagged.sharedOffice.has(user.id),
     };
   };
+
+  // Backlog 7.8: see the panel above the list for what to do about each.
+  const flagBadges = (info: ReturnType<typeof rowInfo>) => (
+    <>
+      {info.possibleDuplicate ? <Badge variant="destructive">Possible duplicate</Badge> : null}
+      {info.sharedOffice ? <Badge variant="outline">Shares an office</Badge> : null}
+    </>
+  );
 
   const badges = (user: AdminUserListItem, info: ReturnType<typeof rowInfo>) => (
     <>
@@ -90,6 +103,7 @@ export default async function AdminUsersPage({
       ) : null}
       {info.leader ? <Badge variant="secondary">Leader access</Badge> : null}
       {user.role === "ADMIN" ? <Badge>Admin</Badge> : null}
+      {flagBadges(info)}
     </>
   );
 
@@ -103,6 +117,8 @@ export default async function AdminUsersPage({
           duplicate account into theirs.
         </p>
       </div>
+
+      <UserChecksPanel duplicates={checks.duplicates} sharedOffices={checks.sharedOffices} />
 
       <form
         method="get"
@@ -317,7 +333,10 @@ export default async function AdminUsersPage({
                       <TableCell className="align-top">{info.lastActivity}</TableCell>
                       <TableCell className="align-top whitespace-normal">
                         <div className="space-y-2">
-                          {info.listedInAdminEmails || info.leader ? (
+                          {info.listedInAdminEmails ||
+                          info.leader ||
+                          info.possibleDuplicate ||
+                          info.sharedOffice ? (
                             <div className="flex flex-wrap items-center gap-2">
                               {info.listedInAdminEmails ? (
                                 <Badge variant="outline">ADMIN_EMAILS</Badge>
@@ -325,6 +344,7 @@ export default async function AdminUsersPage({
                               {info.leader ? (
                                 <Badge variant="secondary">Leader access</Badge>
                               ) : null}
+                              {flagBadges(info)}
                             </div>
                           ) : null}
                           <UserRoleControl

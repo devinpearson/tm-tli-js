@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 
 import { type ClubReportItem, ClubReportList } from "@/components/admin/club-report";
 import { OfficialAsOf } from "@/components/admin/official-as-of";
+import { LeaderTrainingCard } from "@/components/leader/leader-training-card";
 import { ExternalButtonLink } from "@/components/ui/button-link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -24,6 +25,7 @@ import {
   loadLastClubReminders,
 } from "@/lib/club-reminders";
 import { registrationInviteMessage, registrationUrl } from "@/lib/club-sections";
+import { loadLeaderTrainingFor } from "@/lib/leader-roster";
 import { leaderSummary, loadLeaderView, scopeLabel } from "@/lib/leader-scopes";
 import {
   formatRoundDate,
@@ -100,6 +102,9 @@ export default async function LeaderPage({
     </div>
   );
 
+  const training = await loadLeaderTrainingFor(userId, view.scopes);
+  const trainingCard = <LeaderTrainingCard {...training} />;
+
   if (!view.round) {
     return (
       <div className="space-y-6">
@@ -107,6 +112,7 @@ export default async function LeaderPage({
         <p className="text-sm text-muted-foreground">
           The district hasn't set up a training round yet. Check back once it has.
         </p>
+        {trainingCard}
       </div>
     );
   }
@@ -305,6 +311,8 @@ export default async function LeaderPage({
           </CardContent>
         </Card>
       ) : null}
+
+      {trainingCard}
 
       {official.state === "unavailable" ? (
         <p role="status" className="rounded-lg border border-dashed p-3 text-sm">

@@ -27,6 +27,8 @@ export const AUDIT_ACTIONS = {
   accountDelete: "account.delete",
   // Written when someone reminds a club's officers about training (src/lib/club-reminders.ts).
   clubReminder: "club.reminder",
+  // Written when an admin reminds district leaders to finish their training (src/lib/leader-reminders.ts).
+  leaderReminder: "leader.reminder",
   // Written when an admin grants or removes a leader's scope (src/app/api/admin/users/[id]/leader-scopes).
   leaderScopeGrant: "leaderScope.grant",
   leaderScopeRevoke: "leaderScope.revoke",
@@ -64,6 +66,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   [AUDIT_ACTIONS.uploadDelete]: "Upload deleted",
   [AUDIT_ACTIONS.accountDelete]: "Account deleted",
   [AUDIT_ACTIONS.clubReminder]: "Club reminder sent",
+  [AUDIT_ACTIONS.leaderReminder]: "Leader reminder sent",
   [AUDIT_ACTIONS.leaderScopeGrant]: "Leader access granted",
   [AUDIT_ACTIONS.leaderScopeRevoke]: "Leader access removed",
   [AUDIT_ACTIONS.trainingCreditGrant]: "Training credited",

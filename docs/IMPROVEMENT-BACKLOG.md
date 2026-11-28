@@ -594,7 +594,7 @@ create-account link there.
 Built: the screen has "Send it again" (signing in with an address that has a pending registration
 sends the confirmation email again) and no create-account link; the learner e2e test checks both.
 
-### 7.7 Leaders' own training (M)
+### 7.7 Leaders' own training (M) — done 28 November 2026
 
 - On the leader page, show the leader's own training status and, for a Division Director, their
   Area Directors' (names, done or not), with the 85% target.
@@ -604,13 +604,33 @@ sends the confirmation email again) and no create-account link; the learner e2e 
   the expected roster (from the reports API if it lists Area and Division Directors, else an
   uploaded list), and a "Remind leaders who haven't finished" action.
 
-### 7.8 Spot duplicates and stale officers (S–M)
+Built: the reports API lists divisions and areas but not who leads them, so /admin/leaders now
+measures the 85% against positions: one Area Director per listed area, one Division Director per
+division, and the district trio (src/lib/leader-roster.ts). People hold a position through leader
+access, else through their profile's role and club place; a position with nobody is "Not on TLI"
+and counts as untrained, with the registration link to send. Without the API it falls back to
+leaders on TLI and says so. No uploaded list was needed. "Remind leaders who haven't finished"
+emails each untrained leader the courses still to do, at most once every 3 days each
+(LeaderReminder), skipping anyone with reminders off, and writes an audit entry. The leader page
+shows the leader's own training and, for a Division Director, their Area Directors with names and
+status. Leaders' dashboards get a short summary of their area or division, and the round banner
+only says "your club's goal" to club officers.
+
+### 7.8 Spot duplicates and stale officers (S–M) — done 28 November 2026
 
 Two accounts ("Zola Khumalo" and "Zola K", both Club President of Durban North) sit side by side in
 the users list with nothing to say they may be one person. Flag likely duplicates (same club and
 role, similar names, member numbers that differ only in formatting) with a link to merge, and flag
 a club where two people hold the same office (usually stale after elections) with a link to fix the
 role.
+
+Built: the users page opens with "To check: …" when there's anything to look at
+(src/lib/user-checks.ts). Likely duplicates are member numbers equal once formatting is ignored,
+or similar names at the same club (same first name; surnames equal, an initial, a prefix or one
+typo apart), with or without a shared office; "Review merge" opens the older account's merge with
+the other already chosen and previewed. Clubs where two people hold one office list both with
+their registration dates and links to their pages. Flagged rows carry a "Possible duplicate" or
+"Shares an office" badge.
 
 ### 7.9 Small things
 
