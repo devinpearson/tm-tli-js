@@ -713,7 +713,7 @@ counted by" column. A finished round lists "Missed goal 9" and "Met goal 9" with
 its tile reads "Clubs that missed the goal". My club still shows TLI's count only: it makes no
 outside call.
 
-### 8.3 Club visits for Area Directors (M)
+### 8.3 Club visits for Area Directors (M) — done 28 November 2026
 
 Ayesha's first job is the club visits: Distinguished Area needs visit reports for at least 75% of
 the area's clubs in each round, and she wanted to log what she found ("President new, VPE
@@ -723,6 +723,15 @@ unreachable") for her Division Director. Notes exist, but nothing records a visi
   club's card on the leader page; it shows in the club's timeline beside notes.
 - The leader page says "Visits: 2 of 5 this round, 4 needed for Distinguished Area", and the
   Division Director sees it per area.
+
+Built: a `ClubVisit` table (day, report sent, optional note; src/lib/club-visits.ts). Visits count
+in Toastmasters' visit rounds (1 Jul–30 Nov, 1 Dec–31 May), not TLI's training rounds: the leader
+page shows the one today is in while the round it shows is open, else the one holding the round's
+last day. Leaders record a visit from a club's card ("Record a visit"), see "Visited 12 Nov 2026 ·
+report sent" on it and the visit in "Notes and visits", where its author or an admin can mark the
+report sent or delete it (audited). A "Club visits" tile gives "2 of 5" with how many Distinguished
+Area needs (75%, rounded up); a Division Director's tile counts areas with enough and "By area"
+has a Visited column. Route: /api/leader/clubs/visits.
 
 ### 8.4 Let club officers remind their own club (S–M) — done 28 November 2026
 
@@ -754,7 +763,7 @@ Members who email the district to have their data deleted or sent to them (POPIA
 by an admin: only the member can do either, from their own profile. Add both to the admin's user
 page, with a typed confirmation for deletion and an audit entry.
 
-### 8.7 Reports that match the round (S)
+### 8.7 Reports that match the round (S) — done 28 November 2026
 
 The progress report lists Pieter's July completion under "Vice President Education", his role
 now, though he earned it as Club Secretary. It has no round filter, though the council asks about
@@ -763,6 +772,12 @@ this round, and its dates read "10/07/2026" where the rest of the app says "10 J
 - Completed rows show the club and role from the completion, not the current profile.
 - Add a round filter (by completion date, in TLI_TIME_ZONE).
 - Write dates as everywhere else.
+
+Built: completed rows (and every row when a round is chosen) show the club and roles from the
+completion record, marked "When completed". "Completed in round" filters to completions whose day,
+in TLI_TIME_ZONE, falls in the round, and the row then shows that completion. Dates read "10 Jul
+2026" in the district's time zone, each completion names its round, and the CSV has a Round column
+(its dates stay ISO for spreadsheets).
 
 ### 8.8 Small things
 

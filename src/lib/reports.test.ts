@@ -5,6 +5,7 @@ import { type CourseWithContent, computeCoursePercent, getLessonPercent } from "
 import {
   coursePercentFromTotals,
   cursorAfter,
+  formatReportDate,
   paginate,
   parsePage,
   parseReportQuery,
@@ -15,6 +16,7 @@ import {
   sqlLessonPercent,
   toReportRow,
 } from "./reports";
+import { roundForCompletion } from "./training-rounds";
 
 const now = new Date("2026-11-26T00:00:00Z");
 
@@ -341,6 +343,8 @@ describe("toReportRow", () => {
       // Retaking for a new round: the last completion on record still shows.
       completedAt: "2026-05-01T09:00:00.000Z",
       timesCompleted: 2,
+      completedRound: null,
+      fromCompletion: false,
     });
   });
 
@@ -392,5 +396,100 @@ describe("toReportRow with several roles", () => {
       additionalOfficerRoles: ["Club Treasurer"],
     });
     expect(row.officerRole).toBe("Club Secretary + Club Treasurer");
+  });
+});
+
+describe("toReportRow and the completion's club and role (8.7)", () => {
+  const completion = {
+    shownCompletedAt: new Date("2026-07-10T22:30:00Z"),
+    completionClubNumber: "5555",
+    completionClubName: "Pinelands Club",
+    completionDistrict: "74",
+    completionOfficerRole: "Club Secretary",
+    completionAdditionalOfficerRoles: [],
+  };
+  const rounds = [
+    {
+      id: "r1",
+      name: "Round 1",
+      startsOn: new Date("2026-06-01T00:00:00Z"),
+      endsOn: new Date("2026-07-10T00:00:00Z"),
+    },
+    {
+      id: "r2",
+      name: "Round 2",
+      startsOn: new Date("2026-07-11T00:00:00Z"),
+      endsOn: new Date("2026-08-31T00:00:00Z"),
+    },
+  ];
+  const roundOf = (timeZone: string) => (completedAt: Date) =>
+    roundForCompletion(rounds, completedAt, timeZone)?.name ?? null;
+  const profile = { ...dbRow, officerRole: "Vice President Education", clubNumber: "9682" };
+
+  test("a completed row shows the club and role it was earned under", () => {
+    const row = toReportRow({
+      ...profile,
+      ...completion,
+      status: "COMPLETED",
+      completedAt: completion.shownCompletedAt,
+    });
+    expect(row).toMatchObject({
+      clubNumber: "5555",
+      clubName: "Pinelands Club",
+      officerRole: "Club Secretary",
+      fromCompletion: true,
+    });
+  });
+
+  test("a learner retaking the course shows today's profile", () => {
+    const row = toReportRow({ ...profile, ...completion, status: "IN_PROGRESS" });
+    expect(row).toMatchObject({ officerRole: "Vice President Education", fromCompletion: false });
+  });
+
+  test("a round's report shows the completion in it, whatever the status now", () => {
+    const row = toReportRow(
+      { ...profile, ...completion, status: "IN_PROGRESS", lastCompletedAt: new Date() },
+      { byRound: true, roundOf: roundOf("Africa/Johannesburg") },
+    );
+    expect(row.completedAt).toBe("2026-07-10T22:30:00.000Z");
+    expect(row.officerRole).toBe("Club Secretary");
+    // 22:30 UTC on 10 July is 00:30 on 11 July in Johannesburg: Round 2's first day.
+    expect(row.completedRound).toBe("Round 2");
+  });
+
+  test("names the round in UTC", () => {
+    const row = toReportRow(
+      { ...profile, ...completion, status: "COMPLETED", completedAt: completion.shownCompletedAt },
+      { roundOf: roundOf("UTC") },
+    );
+    expect(row.completedRound).toBe("Round 1");
+  });
+
+  test("the CSV has the round", () => {
+    const values = reportCsvValues(
+      toReportRow(
+        {
+          ...profile,
+          ...completion,
+          status: "COMPLETED",
+          completedAt: completion.shownCompletedAt,
+        },
+        { roundOf: roundOf("UTC") },
+      ),
+    );
+    expect(values[REPORT_CSV_HEADERS.indexOf("Round")]).toBe("Round 1");
+  });
+
+  test("parseReportQuery keeps the round", () => {
+    expect(parseReportQuery(new URLSearchParams("roundId=r2")).filters).toEqual({ roundId: "r2" });
+  });
+});
+
+describe("formatReportDate", () => {
+  test("writes dates as the rest of the app does, in the district's time zone", () => {
+    expect(formatReportDate("2026-07-10T08:00:00.000Z")).toBe("10 Jul 2026");
+    expect(formatReportDate("2026-07-10T22:30:00.000Z", "Africa/Johannesburg")).toBe("11 Jul 2026");
+    expect(formatReportDate(null)).toBe("—");
+    expect(formatReportDate("not a date")).toBe("—");
   });
 });

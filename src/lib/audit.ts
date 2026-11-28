@@ -53,6 +53,10 @@ export const AUDIT_ACTIONS = {
   // Written when an admin or leader adds or deletes a follow-up note on a club (src/lib/club-notes.ts).
   clubNoteAdd: "clubNote.add",
   clubNoteDelete: "clubNote.delete",
+  // Written when a leader records, updates or deletes a club visit (src/lib/club-visits.ts).
+  clubVisitAdd: "clubVisit.add",
+  clubVisitUpdate: "clubVisit.update",
+  clubVisitDelete: "clubVisit.delete",
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
@@ -81,6 +85,9 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   [AUDIT_ACTIONS.roundSnapshot]: "Round result saved",
   [AUDIT_ACTIONS.clubNoteAdd]: "Club note added",
   [AUDIT_ACTIONS.clubNoteDelete]: "Club note deleted",
+  [AUDIT_ACTIONS.clubVisitAdd]: "Club visit recorded",
+  [AUDIT_ACTIONS.clubVisitUpdate]: "Club visit updated",
+  [AUDIT_ACTIONS.clubVisitDelete]: "Club visit deleted",
 };
 
 /** The actor name of entries written by scheduled jobs, which have no account. */

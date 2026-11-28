@@ -25,10 +25,19 @@ import {
   loadLastClubReminders,
 } from "@/lib/club-reminders";
 import { registrationInviteMessage, registrationUrl } from "@/lib/club-sections";
+import {
+  clubVisitStatuses,
+  loadClubVisits,
+  reportsSentText,
+  summarizeVisits,
+  visitRoundForTrainingRound,
+  visitsNeeded,
+} from "@/lib/club-visits";
 import { loadLeaderTrainingFor } from "@/lib/leader-roster";
-import { leaderSummary, loadLeaderView, scopeLabel } from "@/lib/leader-scopes";
+import { areaKey, leaderSummary, loadLeaderView, scopeLabel } from "@/lib/leader-scopes";
 import {
   formatRoundDate,
+  localDateKey,
   OFFICERS_TRAINED_GOAL,
   roundEndsLabel,
   roundStatus,
@@ -40,6 +49,7 @@ export const metadata: Metadata = {
 
 const LEADER_REMINDER_ENDPOINT = "/api/leader/clubs/reminders";
 const LEADER_NOTES_ENDPOINT = "/api/leader/clubs/notes";
+const LEADER_VISITS_ENDPOINT = "/api/leader/clubs/visits";
 
 const SELECT_CLASS =
   "min-h-11 w-full rounded-lg border border-input bg-transparent px-2.5 text-base md:text-sm";
@@ -126,7 +136,14 @@ export default async function LeaderPage({
     getAppOrigin(),
     requireAdmin(session).then(Boolean),
   ]);
-  const timelines = await loadClubTimelines(clubNumbers, { id: userId, isAdmin }, timeZone);
+  const [timelines, visits] = await Promise.all([
+    loadClubTimelines(clubNumbers, { id: userId, isAdmin }, timeZone),
+    loadClubVisits(clubNumbers),
+  ]);
+  // Club visits count in Toastmasters' visit rounds, not training rounds (backlog 8.3).
+  const today = localDateKey(now, timeZone);
+  const visitRound = visitRoundForTrainingRound(round, today);
+  const visitStatuses = visitRound ? clubVisitStatuses(visits, visitRound) : new Map();
   const items: ClubReportItem[] = visible.map((club) => ({
     club,
     // A finished round shows outcomes, not reminders (backlog 8.2).
@@ -150,7 +167,29 @@ export default async function LeaderPage({
           entries: timelines.get(club.clubNumber) ?? [],
         }
       : null,
+    visit:
+      club.clubNumber && visitRound
+        ? {
+            endpoint: LEADER_VISITS_ENDPOINT,
+            roundId: round.id,
+            roundName: visitRound.name,
+            today,
+            status: visitStatuses.get(club.clubNumber) ?? null,
+          }
+        : null,
   }));
+  const clubNumbersOf = (list: typeof rows) =>
+    list.flatMap((row) => (row.clubNumber ? [row.clubNumber] : []));
+  const visitSummary = visitRound ? summarizeVisits(clubNumbersOf(visible), visitStatuses) : null;
+  const areaVisits = new Map(
+    areas.map((item) => [
+      item.key,
+      summarizeVisits(
+        clubNumbersOf(rows.filter((row) => areaKey(row) === item.key)),
+        visitStatuses,
+      ),
+    ]),
+  );
   const invite = {
     url: registrationUrl(origin),
     message: registrationInviteMessage({
@@ -185,6 +224,24 @@ export default async function LeaderPage({
         ? `Fewer than ${OFFICERS_TRAINED_GOAL} roles trained by the end of the round.`
         : `Fewer than ${OFFICERS_TRAINED_GOAL} roles trained so far.`,
     },
+    ...(visitRound && visitSummary
+      ? [
+          {
+            label: "Club visits",
+            value: `${visitSummary.visited} of ${visitSummary.clubs}`,
+            note: [
+              // Distinguished Area is judged per area: across several, count the areas with enough.
+              areaVisits.size > 1 && !areaFilter
+                ? `${[...areaVisits.values()].filter((area) => area.visited >= area.needed).length} of ${areaVisits.size} areas have enough for Distinguished Area`
+                : visitSummary.visited >= visitSummary.needed
+                  ? "Enough for Distinguished Area"
+                  : `${visitSummary.needed} needed for Distinguished Area`,
+              reportsSentText(visitSummary.reported),
+              `${visitRound.name} (${visitRound.dates})`,
+            ].join(" · "),
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -263,7 +320,7 @@ export default async function LeaderPage({
         </CardContent>
       </Card>
 
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {tiles.map((tile) => (
           <Card key={tile.label}>
             <CardHeader>
@@ -284,12 +341,15 @@ export default async function LeaderPage({
           </CardHeader>
           <CardContent>
             <Table>
-              <caption className="sr-only">Clubs and clubs at the goal in each area</caption>
+              <caption className="sr-only">
+                Clubs, clubs at the goal and clubs visited in each area
+              </caption>
               <TableHeader>
                 <TableRow>
                   <TableHead scope="col">Area</TableHead>
                   <TableHead scope="col">Clubs</TableHead>
                   <TableHead scope="col">At {OFFICERS_TRAINED_GOAL}+</TableHead>
+                  {visitRound ? <TableHead scope="col">Visited</TableHead> : null}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -308,6 +368,17 @@ export default async function LeaderPage({
                       </TableHead>
                       <TableCell className="tabular-nums">{item.clubs}</TableCell>
                       <TableCell className="tabular-nums">{item.clubsMeetingGoal}</TableCell>
+                      {visitRound ? (
+                        <TableCell className="tabular-nums">
+                          {(() => {
+                            const visited = areaVisits.get(item.key);
+                            if (!visited) return "–";
+                            return `${visited.visited} of ${visited.clubs}${
+                              visited.visited >= visited.needed ? "" : ` (${visited.needed} needed)`
+                            }`;
+                          })()}
+                        </TableCell>
+                      ) : null}
                     </TableRow>
                   );
                 })}
@@ -365,6 +436,13 @@ export default async function LeaderPage({
             finished, at most once every {CLUB_REMINDER_INTERVAL_DAYS} days per club. You see who it
             goes to and the message before it's sent, in your name. The WhatsApp message uses first
             names only.
+          </li>
+          <li>
+            Club visits count in Toastmasters' two visit rounds: 1 July to 30 November and 1
+            December to 31 May. Distinguished Area needs Club Visit Reports for at least 75% of the
+            area's clubs in each ({visitsNeeded(5)} of 5 clubs, {visitsNeeded(6)} of 6). "Record a
+            visit" on a club keeps the day and whether the report went to Toastmasters; send the
+            report itself on Toastmasters' site.
           </li>
           <li>
             Notes on a club are seen by admins and the club's Area and Division Directors, never by

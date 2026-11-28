@@ -25,11 +25,19 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { OFFICER_ROLES } from "@/lib/constants";
-import { type Pagination, REPORT_STATUSES, type ReportRow, reportQueryString } from "@/lib/reports";
+import {
+  formatReportDate,
+  type Pagination,
+  REPORT_STATUSES,
+  type ReportRow,
+  reportQueryString,
+} from "@/lib/reports";
 
 type CourseOption = { id: string; title: string };
+type RoundOption = { id: string; label: string };
 
 type ReportFilterState = {
+  roundId: string;
   courseId: string;
   district: string;
   clubNumber: string;
@@ -40,6 +48,7 @@ type ReportFilterState = {
 type ReportResponse = { rows: ReportRow[]; pagination: Pagination };
 
 const EMPTY_REPORT_FILTERS: ReportFilterState = {
+  roundId: "",
   courseId: "",
   district: "",
   clubNumber: "",
@@ -55,10 +64,6 @@ const STATUS_LABELS: Record<(typeof REPORT_STATUSES)[number], string> = {
 
 const selectClassName =
   "min-h-11 w-full rounded-lg border border-input bg-transparent px-2.5 text-base md:text-sm";
-
-function formatDate(value: string | null): string {
-  return value ? new Date(value).toLocaleDateString() : "—";
-}
 
 function reportQuery(filters: ReportFilterState, extra: Record<string, string | number> = {}) {
   return reportQueryString(
@@ -210,7 +215,30 @@ function ReportPager({
   );
 }
 
-export function ReportsAdmin({ courses }: { courses: CourseOption[] }) {
+/** "Completed in Round 1": a completion's training round, if it fell in one. */
+function CompletedRound({ row }: { row: ReportRow }) {
+  if (!row.completedRound) return null;
+  return <span className="block text-xs text-muted-foreground">{row.completedRound}</span>;
+}
+
+/** Marks a club and role taken from the completion rather than today's profile. */
+function AtCompletion({ row }: { row: ReportRow }) {
+  if (!row.fromCompletion) return null;
+  return <span className="block text-xs text-muted-foreground">When completed</span>;
+}
+
+export function ReportsAdmin({
+  courses,
+  rounds = [],
+  timeZone = "UTC",
+}: {
+  courses: CourseOption[];
+  /** Training rounds for the round filter, newest first. */
+  rounds?: RoundOption[];
+  /** The district's time zone (TLI_TIME_ZONE), for writing dates. */
+  timeZone?: string;
+}) {
+  const formatDate = (value: string | null) => formatReportDate(value, timeZone);
   const [draft, setDraft] = useState<ReportFilterState>(EMPTY_REPORT_FILTERS);
   const [applied, setApplied] = useState<ReportFilterState>(EMPTY_REPORT_FILTERS);
   const [report, setReport] = useState<ReportResponse | null>(null);
@@ -258,8 +286,9 @@ export function ReportsAdmin({ courses }: { courses: CourseOption[] }) {
         <CardHeader>
           <CardTitle>Filters</CardTitle>
           <CardDescription>
-            One row per learner per course they're enrolled in. Exports include every matching row,
-            not just this page.
+            One row per learner per course they're enrolled in. A round shows only those who
+            completed the course during it, with the club and role they completed it under. Exports
+            include every matching row, not just this page.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -271,6 +300,24 @@ export function ReportsAdmin({ courses }: { courses: CourseOption[] }) {
               loadReport(draft, 1);
             }}
           >
+            {rounds.length ? (
+              <div className="space-y-2">
+                <Label htmlFor="report-round">Completed in round</Label>
+                <select
+                  id="report-round"
+                  className={selectClassName}
+                  value={draft.roundId}
+                  onChange={(event) => update("roundId")(event.target.value)}
+                >
+                  <option value="">Any time (everyone enrolled)</option>
+                  {rounds.map((round) => (
+                    <option key={round.id} value={round.id}>
+                      {round.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
             <div className="space-y-2">
               <Label htmlFor="report-course">Course</Label>
               <select
@@ -411,11 +458,17 @@ export function ReportsAdmin({ courses }: { courses: CourseOption[] }) {
                 <dt className="text-muted-foreground">District</dt>
                 <dd>{row.district || "—"}</dd>
                 <dt className="text-muted-foreground">Role</dt>
-                <dd>{row.officerRole || "—"}</dd>
+                <dd>
+                  {row.officerRole || "—"}
+                  <AtCompletion row={row} />
+                </dd>
                 <dt className="text-muted-foreground">Last activity</dt>
                 <dd>{formatDate(row.lastActivity)}</dd>
-                <dt className="text-muted-foreground">Completed at</dt>
-                <dd>{formatDate(row.completedAt)}</dd>
+                <dt className="text-muted-foreground">Completed</dt>
+                <dd>
+                  {formatDate(row.completedAt)}
+                  <CompletedRound row={row} />
+                </dd>
                 <dt className="text-muted-foreground">Times completed</dt>
                 <dd>{row.timesCompleted}</dd>
               </dl>
@@ -445,7 +498,7 @@ export function ReportsAdmin({ courses }: { courses: CourseOption[] }) {
                 <TableHead>Status</TableHead>
                 <TableHead className="text-right">Progress</TableHead>
                 <TableHead>Last activity</TableHead>
-                <TableHead>Completed at</TableHead>
+                <TableHead>Completed</TableHead>
                 <TableHead className="text-right">Times completed</TableHead>
                 <TableHead>
                   <span className="sr-only">Actions</span>
@@ -464,11 +517,17 @@ export function ReportsAdmin({ courses }: { courses: CourseOption[] }) {
                   </TableCell>
                   <TableCell>{row.clubNumber || "—"}</TableCell>
                   <TableCell>{row.district || "—"}</TableCell>
-                  <TableCell className="whitespace-normal">{row.officerRole || "—"}</TableCell>
+                  <TableCell className="whitespace-normal">
+                    {row.officerRole || "—"}
+                    <AtCompletion row={row} />
+                  </TableCell>
                   <TableCell>{row.statusLabel}</TableCell>
                   <TableCell className="text-right tabular-nums">{row.percent}%</TableCell>
                   <TableCell>{formatDate(row.lastActivity)}</TableCell>
-                  <TableCell>{formatDate(row.completedAt)}</TableCell>
+                  <TableCell>
+                    {formatDate(row.completedAt)}
+                    <CompletedRound row={row} />
+                  </TableCell>
                   <TableCell className="text-right tabular-nums">{row.timesCompleted}</TableCell>
                   <TableCell>
                     <Button

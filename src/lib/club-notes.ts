@@ -17,7 +17,15 @@ import { z } from "zod";
 
 import { AUDIT_ACTIONS, findActor, recordAudit } from "@/lib/audit";
 import { shortName } from "@/lib/club-reminders";
+import {
+  type ClubVisitRow,
+  canChangeClubVisit,
+  loadClubVisits,
+  visitEntryText,
+  visitRoundFor,
+} from "@/lib/club-visits";
 import { canonicalClubNumber } from "@/lib/clubs";
+import { dateKey } from "@/lib/training-rounds";
 
 /** Longest note, in characters. */
 export const CLUB_NOTE_MAX_LENGTH = 280;
@@ -94,7 +102,7 @@ export type ClubReminderRow = {
 
 /** One entry of a club's follow-up history, ready to show (and to pass to the browser). */
 export type TimelineEntry = {
-  kind: "note" | "reminder";
+  kind: "note" | "reminder" | "visit";
   id: string;
   /** ISO time, for ordering and <time dateTime>. */
   at: string;
@@ -102,9 +110,15 @@ export type TimelineEntry = {
   dateLabel: string;
   /** "Rajesh N." */
   author: string;
-  /** The note's text, or "Reminder email sent to 2 officers". */
+  /** The note's text, "Reminder email sent to 2 officers" or "Club visit on 12 Nov 2026 · …". */
   text: string;
+  /** A visit's note on what the visitor found. */
+  detail?: string | null;
+  /** A visit's report: whether it went to Toastmasters. */
+  reportSent?: boolean;
+  /** The training round of a note or reminder; the visit round of a visit. */
   roundName: string | null;
+  /** Notes and visits: the viewer is the author or an admin (visits may also be updated). */
   canDelete: boolean;
 };
 
@@ -123,12 +137,14 @@ export function reminderEntryText(recipients: number): string {
 }
 
 /**
- * A club's notes and reminders as one history, newest first. Notes the viewer may delete say so;
- * reminders can't be deleted. `roundNames` names the round each entry was written in.
+ * A club's notes, reminders and visits as one history, newest first (by when each was written).
+ * Notes and visits the viewer may delete say so; reminders can't be deleted. `roundNames` names
+ * the training round each note or reminder was written in; a visit shows its visit round.
  */
 export function buildClubTimeline(input: {
   notes: ClubNoteRow[];
   reminders: ClubReminderRow[];
+  visits?: ClubVisitRow[];
   roundNames: Map<string, string>;
   viewer: ClubViewer;
   timeZone?: string;
@@ -158,6 +174,19 @@ export function buildClubTimeline(input: {
       roundName: round(reminder.roundId),
       canDelete: false,
     })),
+    ...(input.visits ?? []).map((visit) => ({
+      kind: "visit" as const,
+      id: visit.id,
+      when: visit.createdAt.getTime(),
+      at: visit.createdAt.toISOString(),
+      dateLabel: dateLabel(visit.createdAt, timeZone),
+      author: shortName(visit.authorName),
+      text: visitEntryText(visit),
+      detail: visit.note,
+      reportSent: visit.reportSent,
+      roundName: visitRoundFor(dateKey(visit.visitedOn))?.name ?? null,
+      canDelete: canChangeClubVisit(visit, input.viewer),
+    })),
   ];
   return entries
     .sort((a, b) => b.when - a.when || b.id.localeCompare(a.id))
@@ -183,7 +212,7 @@ async function db() {
   return (await import("@/lib/prisma")).prisma;
 }
 
-/** Each club's follow-up history (every round), newest first. */
+/** Each club's follow-up history (notes, reminders and visits, every round), newest first. */
 export async function loadClubTimelines(
   clubNumbers: string[],
   viewer: ClubViewer,
@@ -196,7 +225,7 @@ export async function loadClubTimelines(
   if (wanted.length === 0) return timelines;
 
   const prisma = await db();
-  const [notes, reminders] = await Promise.all([
+  const [notes, reminders, visits] = await Promise.all([
     prisma.clubNote.findMany({
       where: { clubNumber: { in: wanted } },
       orderBy: { createdAt: "desc" },
@@ -222,6 +251,7 @@ export async function loadClubTimelines(
         createdAt: true,
       },
     }),
+    loadClubVisits(wanted),
   ]);
   const roundIds = [
     ...new Set([...notes, ...reminders].flatMap((item) => (item.roundId ? [item.roundId] : []))),
@@ -238,6 +268,7 @@ export async function loadClubTimelines(
     const entries = buildClubTimeline({
       notes: notes.filter((note) => note.clubNumber === clubNumber),
       reminders: reminders.filter((reminder) => reminder.clubNumber === clubNumber),
+      visits: visits.filter((visit) => visit.clubNumber === clubNumber),
       roundNames,
       viewer,
       timeZone,

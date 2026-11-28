@@ -12,7 +12,11 @@ import {
   findClubNote,
   loadClubTimelines,
 } from "@/lib/club-notes";
-import { loadLeaderClub, loadLeaderScopes, pickLeaderRound } from "@/lib/leader-scopes";
+import {
+  leaderClubInScope as clubInScope,
+  leaderCaller,
+  notYourClub as notYours,
+} from "@/lib/leader-club-access";
 import { logger } from "@/lib/logger";
 import { getTimeZone } from "@/lib/training-rounds";
 
@@ -22,37 +26,6 @@ const querySchema = z.object({
   clubNumber: z.string().trim().min(1).max(20),
   roundId: z.string().trim().min(1).max(100).nullish(),
 });
-
-type Caller = { ok: true; userId: string } | { ok: false; response: NextResponse };
-
-/** Signed in with a leader scope (read from the database, never the session). */
-async function leaderCaller(): Promise<Caller> {
-  const session = await auth();
-  const userId = session?.user?.id;
-  if (!userId) {
-    return { ok: false, response: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
-  }
-  if ((await loadLeaderScopes(userId)).length === 0) {
-    return { ok: false, response: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
-  }
-  return { ok: true, userId };
-}
-
-/**
- * The club when it's inside one of the caller's scopes, judged by its place in `roundId`'s rows
- * (else the default round's): the reports API's listing, else TLI's records, never the request.
- * Null for a club outside every scope, which gets the same 404 as one that doesn't exist.
- */
-async function clubInScope(userId: string, clubNumber: string, roundId?: string | null) {
-  const { round } = await pickLeaderRound(roundId);
-  if (!round) return null;
-  const found = await loadLeaderClub(userId, clubNumber, round);
-  return found.state === "ok" ? { club: found.club, round } : null;
-}
-
-function notYours() {
-  return NextResponse.json({ error: "That club isn't one of yours." }, { status: 404 });
-}
 
 /** One of the leader's clubs' follow-up history, newest first. `?clubNumber=…&roundId=…`. */
 export async function GET(request: Request) {

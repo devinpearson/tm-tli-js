@@ -16,9 +16,11 @@ import {
   type ReportCursor,
   type ReportDbRow,
   type ReportFilters,
+  type ReportRoundWindow,
   type ReportRow,
   toReportRow,
 } from "@/lib/reports";
+import { dateKey, getTimeZone, type RoundDates, roundForCompletion } from "@/lib/training-rounds";
 import { storedNameFromUrl } from "@/lib/uploads";
 
 export async function getPublishedCourses() {
@@ -222,8 +224,50 @@ export async function getCourseAdmin(id: string) {
   });
 }
 
-function reportWhere(filters: ReportFilters, after?: ReportCursor): Prisma.Sql {
+/** The rounds (to name each completion's) and the round filter's window, if one is set. */
+type ReportContext = { rounds: RoundDates[]; timeZone: string; window: ReportRoundWindow | null };
+
+/** An unknown round matches nothing rather than everything. */
+const NO_DAYS: ReportRoundWindow = {
+  startsOn: "9999-12-31",
+  endsOn: "0001-01-01",
+  timeZone: "UTC",
+};
+
+async function reportContext(filters: ReportFilters): Promise<ReportContext> {
+  const timeZone = getTimeZone();
+  const rounds = await prisma.trainingRound.findMany({ orderBy: { startsOn: "desc" } });
+  if (!filters.roundId) return { rounds, timeZone, window: null };
+  const round = rounds.find((item) => item.id === filters.roundId);
+  return {
+    rounds,
+    timeZone,
+    window: round
+      ? { startsOn: dateKey(round.startsOn), endsOn: dateKey(round.endsOn), timeZone }
+      : NO_DAYS,
+  };
+}
+
+/** A completion (alias `cc`) whose day, in the district's time zone, falls in the window. */
+function completionInWindow(window: ReportRoundWindow | null): Prisma.Sql {
+  if (!window) return Prisma.empty;
+  return Prisma.sql`AND ((cc."completedAt" AT TIME ZONE 'UTC') AT TIME ZONE ${window.timeZone})::date
+    BETWEEN ${window.startsOn}::date AND ${window.endsOn}::date`;
+}
+
+function reportWhere(
+  filters: ReportFilters,
+  after?: ReportCursor,
+  window: ReportRoundWindow | null = null,
+): Prisma.Sql {
   const conditions: Prisma.Sql[] = [];
+  if (window) {
+    // Completed during the round (backlog 8.7), by the completion's own record.
+    conditions.push(Prisma.sql`EXISTS (
+      SELECT 1 FROM "CourseCompletion" cc
+      WHERE cc."userId" = cp."userId" AND cc."courseId" = cp."courseId" ${completionInWindow(window)}
+    )`);
+  }
   if (filters.courseId) conditions.push(Prisma.sql`cp."courseId" = ${filters.courseId}`);
   if (filters.district) conditions.push(Prisma.sql`u.district = ${filters.district}`);
   if (filters.clubNumber) {
@@ -253,12 +297,16 @@ function reportWhere(filters: ReportFilters, after?: ReportCursor): Prisma.Sql {
 }
 
 /** How many report rows (enrolments) match the filters. */
-export async function countReportRows(filters: ReportFilters): Promise<number> {
+export async function countReportRows(
+  filters: ReportFilters,
+  context?: ReportContext,
+): Promise<number> {
+  const { window } = context ?? (await reportContext(filters));
   const [result] = await prisma.$queryRaw<{ count: number }[]>`
     SELECT count(*)::int AS count
     FROM "CourseProgress" cp
     JOIN "User" u ON u.id = cp."userId"
-    ${reportWhere(filters)}
+    ${reportWhere(filters, undefined, window)}
   `;
   return result?.count ?? 0;
 }
@@ -276,15 +324,17 @@ export async function countReportRows(filters: ReportFilters): Promise<number> {
  */
 export async function getReportRows(
   filters: ReportFilters,
-  options: { limit: number; offset?: number; after?: ReportCursor },
+  options: { limit: number; offset?: number; after?: ReportCursor; context?: ReportContext },
 ): Promise<ReportRow[]> {
+  const context = options.context ?? (await reportContext(filters));
+  const { window } = context;
   const rows = await prisma.$queryRaw<ReportDbRow[]>`
     WITH selected AS (
       SELECT cp.id, cp."userId", cp."courseId", u.name AS "sortName", c.title AS "sortTitle"
       FROM "CourseProgress" cp
       JOIN "User" u ON u.id = cp."userId"
       JOIN "Course" c ON c.id = cp."courseId"
-      ${reportWhere(filters, options.after)}
+      ${reportWhere(filters, options.after, window)}
       ORDER BY u.name, u.id, c.title, c.id
       LIMIT ${options.limit}
       OFFSET ${options.offset ?? 0}
@@ -309,7 +359,13 @@ export async function getReportRows(
       pct."lessonPercentSum",
       pct."requiredLessons",
       done."timesCompleted",
-      done."lastCompletedAt"
+      done."lastCompletedAt",
+      shown."completedAt" AS "shownCompletedAt",
+      shown."clubNumber" AS "completionClubNumber",
+      shown."clubName" AS "completionClubName",
+      shown.district AS "completionDistrict",
+      shown."officerRole" AS "completionOfficerRole",
+      shown."additionalOfficerRoles" AS "completionAdditionalOfficerRoles"
     FROM selected s
     JOIN "CourseProgress" cp ON cp.id = s.id
     JOIN "User" u ON u.id = s."userId"
@@ -339,19 +395,39 @@ export async function getReportRows(
       FROM "CourseCompletion" cc
       WHERE cc."userId" = s."userId" AND cc."courseId" = s."courseId"
     ) done
+    LEFT JOIN LATERAL (
+      -- The completion the row shows: the latest, or the latest in the round filtered on.
+      SELECT cc."completedAt", cc."clubNumber", cc."clubName", cc.district, cc."officerRole",
+        cc."additionalOfficerRoles"
+      FROM "CourseCompletion" cc
+      WHERE cc."userId" = s."userId" AND cc."courseId" = s."courseId" ${completionInWindow(window)}
+      ORDER BY cc."completedAt" DESC
+      LIMIT 1
+    ) shown ON true
     ORDER BY s."sortName", s."userId", s."sortTitle", s."courseId"
   `;
-  return rows.map(toReportRow);
+  return rows.map((row) =>
+    toReportRow(row, {
+      byRound: Boolean(window),
+      roundOf: (completedAt) =>
+        roundForCompletion(context.rounds, completedAt, context.timeZone)?.name ?? null,
+    }),
+  );
 }
 
 /** One page of the report and the total, for the reports panel. */
 export async function getReportData(filters: ReportFilters, page = 1) {
-  const total = await countReportRows(filters);
+  const context = await reportContext(filters);
+  const total = await countReportRows(filters, context);
   const pagination = paginate(total, page, REPORT_PAGE_SIZE);
   const rows =
     total === 0
       ? []
-      : await getReportRows(filters, { limit: pagination.pageSize, offset: pagination.offset });
+      : await getReportRows(filters, {
+          limit: pagination.pageSize,
+          offset: pagination.offset,
+          context,
+        });
   return { rows, pagination };
 }
 
@@ -363,8 +439,9 @@ export async function* iterateReportRows(
   batchSize = REPORT_CSV_BATCH_SIZE,
 ): AsyncGenerator<ReportRow[]> {
   let after: ReportCursor | undefined;
+  const context = await reportContext(filters);
   for (;;) {
-    const rows = await getReportRows(filters, { limit: batchSize, after });
+    const rows = await getReportRows(filters, { limit: batchSize, after, context });
     if (rows.length > 0) yield rows;
     if (rows.length < batchSize) return;
     after = cursorAfter(rows[rows.length - 1]);

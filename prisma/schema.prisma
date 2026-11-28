@@ -78,6 +78,7 @@ model User {
   creditsGranted          TrainingCredit[]   @relation("TrainingCreditGrantor")
   roundSnapshots          RoundSnapshot[]
   clubNotes               ClubNote[]         @relation("ClubNoteAuthor")
+  clubVisits              ClubVisit[]        @relation("ClubVisitAuthor")
   leaderRemindersReceived LeaderReminder[]   @relation("LeaderReminderTo")
   leaderRemindersSent     LeaderReminder[]   @relation("LeaderReminderBy")
 }
@@ -533,6 +534,29 @@ model ClubNote {
   author User? @relation("ClubNoteAuthor", fields: [authorId], references: [id], onDelete: SetNull)
 
   @@index([clubNumber, createdAt])
+}
+
+/// An Area Director's visit to a club (backlog 8.3), recorded from the leader page. Distinguished
+/// Area counts Club Visit Reports in Toastmasters' two visit rounds (1 July to 30 November and
+/// 1 December to 31 May); the round comes from visitedOn, so it isn't stored.
+model ClubVisit {
+  id         String   @id @default(cuid())
+  clubNumber String
+  /// The day of the visit, as a calendar date.
+  visitedOn  DateTime @db.Date
+  /// Whether the Club Visit Report has been submitted to Toastmasters.
+  reportSent Boolean  @default(false)
+  /// What the visitor found, shown with the visit in the club's history.
+  note       String?
+  authorId   String?
+  /// The author's name at the time, so the visit stays readable without the account.
+  authorName String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  author User? @relation("ClubVisitAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([clubNumber, visitedOn])
 }
 
 /// A district leader reminded to finish the courses for their leader roles (backlog 7.7), from

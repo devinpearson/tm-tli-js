@@ -13,28 +13,37 @@ import { requireAdmin } from "@/lib/admin";
 import { formatRate, getQuizStats } from "@/lib/admin-stats";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { getTimeZone, listRounds, roundStatus } from "@/lib/training-rounds";
 
 export default async function AdminReportsPage() {
   if (!(await requireAdmin(await auth()))) redirect("/dashboard");
 
-  const [courses, quizzes] = await Promise.all([
+  const [courses, quizzes, rounds] = await Promise.all([
     prisma.course.findMany({
       orderBy: { title: "asc" },
       select: { id: true, title: true },
     }),
     getQuizStats(),
+    listRounds(),
   ]);
+  const timeZone = getTimeZone();
+  const now = new Date();
+  const roundOptions = rounds.map((round) => ({
+    id: round.id,
+    label: roundStatus(round, now, timeZone) === "current" ? `${round.name} (current)` : round.name,
+  }));
 
   return (
     <div className="space-y-6">
       <div>
         <h2 className="text-2xl font-semibold tracking-tight">Progress reports</h2>
         <p className="mt-1 text-muted-foreground">
-          Each learner's progress in each course they're enrolled in. Filter by course, status,
-          officer role, district or club, and export CSV for board packs.
+          Each learner's progress in each course they're enrolled in. Filter by the round they
+          completed in, course, status, officer role, district or club, and export CSV for board
+          packs.
         </p>
       </div>
-      <ReportsAdmin courses={courses} />
+      <ReportsAdmin courses={courses} rounds={roundOptions} timeZone={timeZone} />
       {quizzes.length > 0 ? (
         <section className="space-y-3" aria-labelledby="quiz-results-heading">
           <div>

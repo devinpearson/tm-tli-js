@@ -1,6 +1,7 @@
 import { ClubNotes } from "@/components/admin/club-notes";
 import { ClubReminderActions } from "@/components/admin/club-reminder-actions";
 import { CopyText } from "@/components/admin/copy-text";
+import { ClubVisitForm } from "@/components/leader/club-visit-form";
 import { Badge } from "@/components/ui/badge";
 import { ExternalButtonLink } from "@/components/ui/button-link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -24,6 +25,7 @@ import {
   type RoleStatus,
   roleStatusLabel,
 } from "@/lib/club-status";
+import { CLUB_VISIT_NOTE_MAX_LENGTH, type ClubVisitStatus } from "@/lib/club-visits";
 import { formatOfficerRoles } from "@/lib/officer-roles";
 import { type OfficialDifferenceKind, officialCountLabel } from "@/lib/official-count";
 import {
@@ -221,6 +223,24 @@ export type ClubReportItem = {
     | null;
   /** The club's notes and reminders; null for the "No club given" bucket. */
   notes?: { endpoint: string; roundId: string; entries: TimelineEntry[] } | null;
+  /**
+   * Club visits (backlog 8.3), on the leader page: the club's visit in the visit round shown, and
+   * where to record one. Absent elsewhere.
+   */
+  visit?: ClubVisitItem | null;
+};
+
+export type ClubVisitItem = {
+  /** "/api/leader/clubs/visits". */
+  endpoint: string;
+  /** The training round the page shows, for the scope check. */
+  roundId: string;
+  /** "First-round visits 2026–27". */
+  roundName: string;
+  /** "YYYY-MM-DD" in the district's time zone. */
+  today: string;
+  /** The club's visit in that visit round, or null when it hasn't been visited. */
+  status: ClubVisitStatus | null;
 };
 
 /** The registration link and message shared with clubs nobody has registered from. */
@@ -275,6 +295,24 @@ function GoalBadge({ club }: { club: ClubStatusRow }) {
   if (!club.clubNumber) return <Badge variant="outline">Not counted</Badge>;
   // "by Toastmasters' count" when their count is the higher one (backlog 8.2).
   return <Badge variant={club.meetsGoal ? "default" : "secondary"}>{goalStatusLabel(club)}</Badge>;
+}
+
+/** "Visited 12 Nov 2026 · report sent" or "Not visited yet". */
+function visitLabel(visit: ClubVisitItem) {
+  if (!visit.status) return "Not visited yet";
+  return `Visited ${visit.status.visitedOn} · ${visit.status.reportSent ? "report sent" : "report not sent yet"}`;
+}
+
+function VisitLine({ item }: { item: ClubReportItem }) {
+  if (!item.visit || !item.club.clubNumber) return null;
+  return (
+    <p className="text-xs text-muted-foreground">
+      <span className={item.visit.status ? "font-medium text-foreground" : undefined}>
+        {visitLabel(item.visit)}
+      </span>{" "}
+      ({item.visit.roundName.replace(/^./, (letter) => letter.toLowerCase())})
+    </p>
+  );
 }
 
 function officialLabel(club: ClubStatusRow, context: OfficialCountContext | undefined) {
@@ -396,12 +434,23 @@ function Actions({ item }: { item: ClubReportItem }) {
           {...item.actions}
         />
       ) : null}
+      {item.visit ? (
+        <ClubVisitForm
+          clubLabel={label}
+          clubNumber={item.club.clubNumber}
+          roundId={item.visit.roundId}
+          endpoint={item.visit.endpoint}
+          today={item.visit.today}
+          maxLength={CLUB_VISIT_NOTE_MAX_LENGTH}
+        />
+      ) : null}
       {item.notes ? (
         <ClubNotes
           clubLabel={label}
           clubNumber={item.club.clubNumber}
           roundId={item.notes.roundId}
           endpoint={item.notes.endpoint}
+          visitsEndpoint={item.visit?.endpoint}
           entries={item.notes.entries}
           maxLength={CLUB_NOTE_MAX_LENGTH}
           shown={CLUB_TIMELINE_SHOWN}
@@ -441,6 +490,7 @@ function ClubTable({
                 <TrainedCount club={item.club} context={context} />
                 <GoalBadge club={item.club} />
               </div>
+              <VisitLine item={item} />
               <RoleList club={item.club} />
               <OtherCompletions club={item.club} />
               <Actions item={item} />
@@ -474,6 +524,7 @@ function ClubTable({
                 >
                   <p className="font-medium">{clubTitle(item.club)}</p>
                   <p className="text-xs text-muted-foreground">{clubPlace(item.club)}</p>
+                  <VisitLine item={item} />
                   <OtherCompletions club={item.club} />
                   <div className="mt-3">
                     <Actions item={item} />
@@ -521,6 +572,7 @@ function CompactClubList({
                     area,
                     `${item.club.trainedCount}/${CLUB_OFFICER_ROLES.length} on TLI`,
                     officialLabel(item.club, context),
+                    item.visit && item.club.clubNumber ? visitLabel(item.visit) : null,
                     item.notes?.entries.length
                       ? `${item.notes.entries.length} follow-up${item.notes.entries.length === 1 ? "" : "s"}`
                       : null,
