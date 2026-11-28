@@ -118,6 +118,10 @@ const LINK_EMAIL_FOOTER = [
 export function buildLinkEmail(kind: LinkEmailKind, url: string, siteUrl: string): LinkEmail {
   const registerUrl = `${siteUrl.replace(/\/+$/, "")}/register`;
   const expiry = "The link works once and expires in 24 hours.";
+  // Backlog 9.1: first-time members expect a password, and links opened inside WhatsApp or a mail
+  // app's own browser can lose the sign-in.
+  const howItWorks =
+    "There's no password: the link signs you in. If it opens inside WhatsApp or your email app, choose to open it in your browser (Chrome or Safari) so you stay signed in.";
   const ignore = "If you didn't ask for this, you can ignore this email.";
 
   switch (kind) {
@@ -126,7 +130,7 @@ export function buildLinkEmail(kind: LinkEmailKind, url: string, siteUrl: string
         "Sign in to TLI Training",
         ["Use the link below to sign in to TLI Training."],
         { label: "Sign in", href: url },
-        [expiry, ignore],
+        [expiry, howItWorks, ignore],
       );
     case "finish-registration":
       return email(
@@ -135,7 +139,11 @@ export function buildLinkEmail(kind: LinkEmailKind, url: string, siteUrl: string
           "Use the link below to confirm your email address and finish creating your TLI Training account.",
         ],
         { label: "Confirm and sign in", href: url },
-        [expiry, "If you didn't register, ignore this email and no account will be created."],
+        [
+          expiry,
+          howItWorks,
+          "If you didn't register, ignore this email and no account will be created.",
+        ],
       );
     case "member-number-taken":
       return email(

@@ -4,7 +4,11 @@ import { getClientIp } from "@/lib/client-ip";
 import { getClub, resolveClubSelection } from "@/lib/clubs";
 import { CONSENT_REQUIRED_MESSAGE, termsAcceptance } from "@/lib/legal";
 import { logger } from "@/lib/logger";
-import { validateAdditionalOfficerRoles } from "@/lib/officer-roles";
+import {
+  CLUB_REQUIRED_MESSAGE,
+  needsClub,
+  validateAdditionalOfficerRoles,
+} from "@/lib/officer-roles";
 import { prisma } from "@/lib/prisma";
 import { createRateLimiter, RATE_LIMITS } from "@/lib/rate-limit";
 import { PENDING_REGISTRATION_CLEANUP_MS } from "@/lib/registration";
@@ -57,6 +61,13 @@ export async function POST(request: Request) {
     );
     if (!additional.ok) {
       return NextResponse.json({ error: additional.error }, { status: 400 });
+    }
+    // Club officers say which club (backlog 9.1). About the request, so it may answer differently.
+    if (
+      needsClub({ officerRole, additionalOfficerRoles: additional.value }) &&
+      !data.clubNumber?.trim()
+    ) {
+      return NextResponse.json({ error: CLUB_REQUIRED_MESSAGE }, { status: 400 });
     }
 
     const club = await resolveClubSelection(

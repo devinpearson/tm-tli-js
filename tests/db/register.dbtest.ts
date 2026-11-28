@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { POST } from "@/app/api/register/route";
 import { ClubLookupUnavailableError } from "@/lib/clubs";
 import { CONSENT_REQUIRED_MESSAGE, TERMS_VERSION } from "@/lib/legal";
+import { CLUB_REQUIRED_MESSAGE } from "@/lib/officer-roles";
 import { PENDING_REGISTRATION_CLEANUP_MS, userFieldsFromPending } from "@/lib/registration";
 
 import { createUser, jsonRequest, prisma, testState } from "./helpers";
@@ -88,6 +89,22 @@ describe("POST /api/register", () => {
 
     const emails = (await prisma.pendingRegistration.findMany()).map((row) => row.email);
     expect(emails).toEqual(["new.person@example.test"]);
+  });
+
+  test("club officers must give their club; district leaders needn't (9.1)", async () => {
+    const officer = await register({ ...details, officerRole: "Club Treasurer" });
+    expect(officer.status).toBe(400);
+    expect(officer.body.error).toBe(CLUB_REQUIRED_MESSAGE);
+    const doubled = await register({
+      ...details,
+      officerRole: "Area Director",
+      additionalOfficerRoles: ["Club President"],
+    });
+    expect(doubled.status).toBe(400);
+    expect(await prisma.pendingRegistration.count()).toBe(0);
+
+    const leader = await register({ ...details, officerRole: "Area Director" });
+    expect(leader.status).toBe(200);
   });
 
   test("takes the club's details from the reports API", async () => {

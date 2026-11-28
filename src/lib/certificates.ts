@@ -2,6 +2,7 @@ import type { CourseCompletion, TrainingRound } from "@prisma/client";
 import { PDFDocument, type PDFFont, type PDFPage, rgb, StandardFonts } from "pdf-lib";
 
 import { normalizeCertificateCode } from "@/lib/completions";
+import { officerRolesOf } from "@/lib/officer-roles";
 import { dateKey, getTimeZone, localDateKey } from "@/lib/training-rounds";
 
 export const CERTIFICATE_ISSUER = "Toastmasters Leadership Institute";
@@ -78,13 +79,41 @@ export type CertificateContent = {
   courseTitle: string;
   completedOn: string;
   roundName: string | null;
+  /** "as Club Treasurer of The Breakfast Club Toastmasters"; null with neither (backlog 9.2). */
+  earnedAs: string | null;
   code: string;
   verifyUrl: string;
 };
 
+/**
+ * The office and club a completion was earned under, from its snapshot (backlog 9.2): "as Club
+ * Treasurer of The Breakfast Club Toastmasters", "as Club Secretary and Club Treasurer of …",
+ * "as Area Director", or "of Pinelands Club". Null when neither was given.
+ */
+export function certificateEarnedAs(
+  completion: Partial<
+    Pick<CourseCompletion, "officerRole" | "additionalOfficerRoles" | "clubName" | "clubNumber">
+  >,
+): string | null {
+  const roles = officerRolesOf({
+    officerRole: completion.officerRole,
+    additionalOfficerRoles: completion.additionalOfficerRoles,
+  }).filter((role) => role !== "Other");
+  const club =
+    completion.clubName?.trim() || (completion.clubNumber ? `Club #${completion.clubNumber}` : "");
+  const office =
+    roles.length > 1 ? `${roles.slice(0, -1).join(", ")} and ${roles.at(-1)}` : (roles[0] ?? "");
+  if (office && club) return `as ${office} of ${club}`;
+  if (office) return `as ${office}`;
+  return club ? `of ${club}` : null;
+}
+
 /** Everything a certificate shows, for the page and the PDF alike. */
 export function buildCertificateContent(
-  completion: Pick<CourseCompletion, "name" | "courseTitle" | "completedAt" | "certificateCode">,
+  completion: Pick<CourseCompletion, "name" | "courseTitle" | "completedAt" | "certificateCode"> &
+    Partial<
+      Pick<CourseCompletion, "officerRole" | "additionalOfficerRoles" | "clubName" | "clubNumber">
+    >,
   round: Pick<TrainingRound, "name"> | null,
   origin: string,
 ): CertificateContent {
@@ -95,6 +124,7 @@ export function buildCertificateContent(
     courseTitle: completion.courseTitle,
     completedOn: formatCertificateDate(completion.completedAt),
     roundName: round?.name ?? null,
+    earnedAs: certificateEarnedAs(completion),
     code: completion.certificateCode,
     verifyUrl: certificateVerifyUrl(origin, completion.certificateCode),
   };
@@ -258,6 +288,17 @@ export async function renderCertificatePdf(content: CertificateContent): Promise
   for (const line of courseLines) {
     centered(line, y, fonts.serifBold, courseSize);
     y -= courseSize + 6;
+  }
+
+  if (content.earnedAs) {
+    const earned = toWinAnsi(content.earnedAs);
+    const earnedLines = wrapText(earned, maxWidth, (s) =>
+      fonts.serif.widthOfTextAtSize(s, 15),
+    ).slice(0, 2);
+    for (const line of earnedLines) {
+      centered(line, y, fonts.serif, 15);
+      y -= 21;
+    }
   }
 
   y -= 10;

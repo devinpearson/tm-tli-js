@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  areaName,
   type Club,
   ClubLookupUnavailableError,
   canonicalClubNumber,
   clubListPath,
   createClubsClient,
+  homeClubsFirst,
   isClubNumberQuery,
   parseAsOf,
   parseClubListResponse,
@@ -56,6 +58,25 @@ function fakeFetch(respond: (url: string) => Response | Promise<Response>) {
 }
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
+
+describe("areaName and homeClubsFirst", () => {
+  test("areas read 'Area C02', with the division letter (9.1)", () => {
+    expect(areaName({ division: "C", area: "02" })).toBe("Area C02");
+    expect(areaName({ division: "c", area: "2" })).toBe("Area C02");
+    expect(areaName({ division: "C", area: "C02" })).toBe("Area C02");
+    expect(areaName({ division: null, area: "05" })).toBe("Area 05");
+    expect(areaName({ division: "C", area: null })).toBeNull();
+  });
+
+  test("merges without duplicates, up to the limit", () => {
+    const club = (clubNumber: string): Club => ({ ...durban, clubNumber });
+    expect(
+      homeClubsFirst([club("1"), club("2")], [club("3"), club("1"), club("4")], 3).map(
+        (item) => item.clubNumber,
+      ),
+    ).toEqual(["1", "2", "3"]);
+  });
+});
 
 describe("canonicalClubNumber", () => {
   test("strips leading zeros and spaces", () => {
@@ -156,6 +177,28 @@ describe("createClubsClient", () => {
     expect(url.pathname).toBe("/api/club/search");
     expect(url.searchParams.get("q")).toBe("Durban Umgeni");
     expect(url.searchParams.get("limit")).toBe("10");
+  });
+
+  test("the districts TLI serves come first (9.1)", async () => {
+    const world = [
+      { club_number: "8047", club_name: "Bay Street Breakfast", district: "60" },
+      { club_number: "4947", club_name: "Breakfast Toastmasters", district: "76" },
+      { club_number: "1850907", club_name: "Absa Breakfast", district: "74" },
+    ];
+    const home = [
+      { club_number: "1850907", club_name: "Absa Breakfast", district: "74" },
+      { club_number: "2028745", club_name: "The Breakfast Club", district: "74" },
+    ];
+    const { fetch, calls } = fakeFetch((url) =>
+      json(searchResponse(new URL(url).searchParams.get("district") === "74" ? home : world)),
+    );
+    const client = createClubsClient({ fetch, baseUrl: "https://tm.test" });
+    const clubs = await client.searchClubs("Breakfast", { homeDistricts: ["74"] });
+    expect(clubs.map((club) => club.clubNumber)).toEqual(["1850907", "2028745", "8047", "4947"]);
+    expect(calls.map((call) => new URL(call).searchParams.get("district")).sort()).toEqual([
+      "74",
+      null,
+    ]);
   });
 
   test("short name queries don't call the API", async () => {

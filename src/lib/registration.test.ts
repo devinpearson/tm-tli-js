@@ -73,6 +73,15 @@ describe("buildLinkEmail", () => {
     expect(buildLinkEmail("no-account", url, site).text).toContain(`${site}/register`);
   });
 
+  test("sign-in emails say there's no password and to open the link in the browser (9.1)", () => {
+    for (const kind of ["sign-in", "finish-registration"] as const) {
+      const { text } = buildLinkEmail(kind, url, site);
+      expect(text).toContain("There's no password");
+      expect(text).toContain("open it in your browser");
+    }
+    expect(buildLinkEmail("no-account", url, site).text).not.toContain("no password");
+  });
+
   test("the link is escaped in the HTML", () => {
     expect(buildLinkEmail("sign-in", url, site).html).toContain("token=abc&amp;email=a%40b.c");
   });

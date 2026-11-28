@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import type { User } from "@prisma/client";
 
 import { PATCH as patchUser } from "@/app/api/admin/users/[id]/route";
@@ -36,10 +36,23 @@ const registration = {
   name: "Dee Double",
   officerRole: "Club Secretary",
   additionalOfficerRoles: ["Club Treasurer"],
+  // Club officers give their club (backlog 9.1).
+  clubNumber: "9682",
   acceptTerms: true,
 };
 
 describe("registering with more than one role", () => {
+  beforeEach(() => {
+    testState.clubLookup = async () => ({
+      clubNumber: "9682",
+      clubName: "Speakers Corner",
+      district: "74",
+      division: "B",
+      area: "03",
+      status: "Active",
+    });
+  });
+
   test("the pending registration and then the user carry the additional roles", async () => {
     const result = await json(await register(jsonRequest("/api/register", registration)));
     expect(result.status).toBe(200);

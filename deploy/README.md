@@ -29,6 +29,8 @@ the database.
   - `TLI_TIME_ZONE` (default `UTC`): the IANA time zone that decides which training round a
     completion falls in and the date on its certificate. Set it to the district's, for example
     `Africa/Johannesburg`.
+  - `TLI_DISTRICTS` (optional, for example `74`): the district or districts TLI serves, whose
+    clubs club search lists first. Without it, the districts admins have given leader access in.
   - `TM_API_URL` (default `https://tm-api.devinpearson.me`): the Toastmasters reports API used to
     look clubs up. The app needs outbound HTTPS to it; when it can't be reached, club search falls
     back to typing the club number, saved without a name, division or area.

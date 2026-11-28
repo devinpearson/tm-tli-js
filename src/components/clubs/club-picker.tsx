@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  areaName,
   CLUB_QUERY_MAX_LENGTH,
   CLUB_QUERY_MIN_LENGTH,
   type Club,
@@ -37,6 +38,8 @@ type ClubPickerProps = {
    */
   onUnpickedTextChange?: (hasText: boolean) => void;
   label?: string;
+  /** Under the label; says whether the club may be left empty. */
+  hint?: string;
   disabled?: boolean;
 };
 
@@ -52,7 +55,8 @@ function placeLine(club: Pick<PickedClub, "district" | "division" | "area">): st
   return [
     club.district ? `District ${club.district}` : null,
     club.division ? `Division ${club.division}` : null,
-    club.area ? `Area ${club.area}` : null,
+    // "Area C02", as everywhere else (backlog 9.1).
+    areaName(club),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -73,6 +77,7 @@ export function ClubPicker({
   onChange,
   onUnpickedTextChange,
   label = "Club (optional)",
+  hint = "Search by club name or number. Leave it empty if you don't belong to a club.",
   disabled = false,
 }: ClubPickerProps) {
   const listboxId = useId();
@@ -310,7 +315,7 @@ export function ClubPicker({
     <div className="space-y-2">
       <Label htmlFor={id}>{label}</Label>
       <p id={hintId} className="text-sm text-muted-foreground">
-        Search by club name or number. Leave it empty if you don't belong to a club.
+        {hint}
       </p>
       <div className="relative">
         <Input

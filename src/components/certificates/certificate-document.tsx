@@ -30,6 +30,9 @@ export function CertificateDocument({ content }: { content: CertificateContent }
             <p className="mt-[1.4cqi] max-w-[85cqi] text-[3.2cqi] leading-snug font-bold">
               {content.courseTitle}
             </p>
+            {content.earnedAs ? (
+              <p className="mt-[1.2cqi] max-w-[85cqi] text-[2.1cqi]">{content.earnedAs}</p>
+            ) : null}
             <p className="mt-[1.8cqi] text-[2.1cqi]">
               on <time>{content.completedOn}</time>
             </p>

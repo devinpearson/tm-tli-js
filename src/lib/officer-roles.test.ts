@@ -5,9 +5,22 @@ import {
   formatOfficerRoles,
   holdsRole,
   MAX_ADDITIONAL_OFFICER_ROLES,
+  needsClub,
   officerRolesOf,
   validateAdditionalOfficerRoles,
 } from "@/lib/officer-roles";
+
+describe("needsClub (9.1)", () => {
+  test("any club office needs a club; district roles and Other don't", () => {
+    expect(needsClub({ officerRole: "Club Treasurer" })).toBe(true);
+    expect(needsClub({ officerRole: "Area Director" })).toBe(false);
+    expect(needsClub({ officerRole: "Other" })).toBe(false);
+    expect(needsClub({ officerRole: "" })).toBe(false);
+    expect(
+      needsClub({ officerRole: "Area Director", additionalOfficerRoles: ["Club President"] }),
+    ).toBe(true);
+  });
+});
 
 describe("officerRolesOf", () => {
   test("main role first, then additional, each once", () => {

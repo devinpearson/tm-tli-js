@@ -830,7 +830,7 @@ Treasurer in Round 2 · The Breakfast Club Toastmasters is now 1 of 7, needs 3 m
 page's Area Directors card ("1 of 4 trained, 25%, target 85%"), visits per area, club statuses in
 words and Round 1's met/missed view; the course editor's help text, autosave and reading time.
 
-### 9.1 Registering for the first time (S)
+### 9.1 Registering for the first time (S) — done 28 November 2026
 
 Sipho had to know his member number without being told where to find it, the form calls the club
 "(optional)" though he's a club officer, and searching "Breakfast" lists breakfast clubs in
@@ -843,13 +843,26 @@ open the link in the phone's browser rather than inside WhatsApp or Gmail.
 - Rank club search results in the district TLI serves (TLI's own district) first; "Area C02".
 - One line in the sign-in and confirmation emails: no password; open the link in your browser.
 
-### 9.2 Club and role on the certificate (S)
+Built: a hint under the member number (membership card, the toastmasters.org profile, or the
+club's VPE or Secretary); with a club office chosen the field is "Club" ("Your training counts for
+this club") and /api/register refuses a club officer without one; club search asks the reports API
+for the district(s) TLI serves first (TLI_DISTRICTS, else the districts in leader access;
+src/lib/home-districts.ts) and fills up with the worldwide results; results say "Area C02"; both
+link emails say there's no password and to open the link in the browser. The profile form still
+lets a club officer clear their club.
+
+### 9.2 Club and role on the certificate (S) — done 28 November 2026
 
 Sipho's certificate names him, the course, the date and the round, but not his club or his role,
 which his VP Education and Toastmasters ask about. The completion record has both.
 
 - Print "as Club Treasurer of The Breakfast Club Toastmasters" (the completion's snapshot) on the
   certificate page, the PDF and /verify; nothing when no club was given.
+
+Built on the certificate page and PDF ("as Club Treasurer of The Breakfast Club Toastmasters", from
+the completion's snapshot; several offices joined with "and"). Not on /verify: the Privacy notice
+promises that page shows only the name, course, date and round, so adding the club and role there
+is left as a decision.
 
 ### 9.3 A council summary for Division Directors (M)
 

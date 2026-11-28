@@ -94,3 +94,17 @@ export function validateAdditionalOfficerRoles(
   const value = [...roles].sort((a, b) => (ROLE_ORDER.get(a) ?? 99) - (ROLE_ORDER.get(b) ?? 99));
   return { ok: true, value };
 }
+
+/** The seven club offices (the first seven OFFICER_ROLES); the rest are district roles. */
+const CLUB_OFFICES = new Set<string>(OFFICER_ROLES.slice(0, 7));
+
+/**
+ * A club officer has to say which club (backlog 9.1): the club is "optional" only for district
+ * leaders and "Other". True when any of the person's roles is one of the seven club offices.
+ */
+export function needsClub(holder: RoleHolder | null | undefined): boolean {
+  return officerRolesOf(holder).some((role) => CLUB_OFFICES.has(role));
+}
+
+export const CLUB_REQUIRED_MESSAGE =
+  "Choose your club: club officers' training counts for their club.";

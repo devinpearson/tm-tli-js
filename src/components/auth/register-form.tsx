@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/select";
 import { OFFICER_ROLES } from "@/lib/constants";
 import { CONSENT_REQUIRED_MESSAGE } from "@/lib/legal";
+import { CLUB_REQUIRED_MESSAGE, needsClub } from "@/lib/officer-roles";
 import { toastmastersYear } from "@/lib/toastmasters-year";
 
 export function RegisterForm({ initialError = null }: { initialError?: string | null }) {
@@ -40,6 +41,12 @@ export function RegisterForm({ initialError = null }: { initialError?: string | 
   const [clubUnpicked, setClubUnpicked] = useState(false);
   const [acceptTerms, setAcceptTerms] = useState(false);
 
+  // Club officers must give their club; district leaders may leave it empty (backlog 9.1).
+  const clubRequired = needsClub({
+    officerRole: form.officerRole,
+    additionalOfficerRoles: form.officerRole ? additionalOfficerRoles : [],
+  });
+
   function updateField(field: keyof typeof form, value: string) {
     setForm((current) => ({ ...current, [field]: value }));
   }
@@ -48,6 +55,10 @@ export function RegisterForm({ initialError = null }: { initialError?: string | 
     event.preventDefault();
     if (clubUnpicked) {
       setError("Choose your club from the list, or clear the club search to register without one.");
+      return;
+    }
+    if (clubRequired && !club) {
+      setError(CLUB_REQUIRED_MESSAGE);
       return;
     }
     if (!acceptTerms) {
@@ -119,9 +130,14 @@ export function RegisterForm({ initialError = null }: { initialError?: string | 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="memberNumber">Member number</Label>
+            <p id="memberNumber-hint" className="text-sm text-muted-foreground">
+              On your Toastmasters membership card, or in your profile when you sign in at
+              toastmasters.org. Your club's VP Education or Secretary can also look it up.
+            </p>
             <Input
               id="memberNumber"
               autoComplete="off"
+              aria-describedby="memberNumber-hint"
               required
               value={form.memberNumber}
               onChange={(event) => updateField("memberNumber", event.target.value)}
@@ -153,6 +169,12 @@ export function RegisterForm({ initialError = null }: { initialError?: string | 
             value={club}
             onChange={setClub}
             onUnpickedTextChange={setClubUnpicked}
+            label={clubRequired ? "Club" : "Club (optional)"}
+            hint={
+              clubRequired
+                ? "Search by club name or number. Your training counts for this club."
+                : "Search by club name or number. Leave it empty if you don't belong to a club."
+            }
           />
           <div className="space-y-2">
             <Label htmlFor="officerRole">Officer role</Label>

@@ -9,6 +9,7 @@ import {
   isClubNumberQuery,
   searchClubs,
 } from "@/lib/clubs";
+import { loadHomeDistricts } from "@/lib/home-districts";
 import { logger } from "@/lib/logger";
 import { createRateLimiter } from "@/lib/rate-limit";
 
@@ -47,7 +48,8 @@ export async function GET(request: Request) {
   }
 
   try {
-    const clubs = await searchClubs(query.data);
+    // The districts TLI serves come first (backlog 9.1).
+    const clubs = await searchClubs(query.data, { homeDistricts: await loadHomeDistricts() });
     return NextResponse.json({ clubs }, { headers: { "Cache-Control": "private, max-age=60" } });
   } catch (error) {
     if (error instanceof ClubLookupUnavailableError) {

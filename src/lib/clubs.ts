@@ -60,6 +60,34 @@ export class ClubLookupUnavailableError extends Error {
  * The canonical form of a club number: digits only, no leading zeros. Surrounding spaces are
  * ignored. Returns null for anything that isn't a club number (letters, empty, all zeros).
  */
+/**
+ * "Area C02": an area as the rest of the app writes it, its division letter first (backlog 9.1).
+ * Null without an area. Client-safe.
+ */
+export function areaName(place: { division: string | null; area: string | null }): string | null {
+  const area = place.area?.trim().toUpperCase();
+  if (!area) return null;
+  const padded = /^\d+$/.test(area) ? area.replace(/^0+(?=\d)/, "").padStart(2, "0") : area;
+  const division = place.division?.trim().toUpperCase() ?? "";
+  return `Area ${padded.startsWith(division) ? padded : `${division}${padded}`}`;
+}
+
+/**
+ * Search results with the clubs in the districts TLI serves first (backlog 9.1): searching
+ * "Breakfast" listed District 60's and 76's breakfast clubs before District 74's. `home` is the
+ * search limited to those districts; `all` the worldwide one. No duplicates, at most `limit`.
+ */
+export function homeClubsFirst(home: Club[], all: Club[], limit = CLUB_SEARCH_LIMIT): Club[] {
+  const seen = new Set<string>();
+  const merged: Club[] = [];
+  for (const club of [...home, ...all]) {
+    if (seen.has(club.clubNumber)) continue;
+    seen.add(club.clubNumber);
+    merged.push(club);
+  }
+  return merged.slice(0, limit);
+}
+
 export function canonicalClubNumber(input: string | null | undefined): string | null {
   const trimmed = input?.trim() ?? "";
   if (!/^\d{1,20}$/.test(trimmed)) return null;
@@ -351,9 +379,17 @@ export type ClubsClientOptions = {
   now?: () => number;
 };
 
+export type ClubSearchOptions = {
+  /** The districts TLI serves: their clubs come first (src/lib/home-districts.ts). */
+  homeDistricts?: readonly string[];
+};
+
 export type ClubsClient = {
-  /** Clubs matching a name, or the one club with that number. Throws when unavailable. */
-  searchClubs(query: string): Promise<Club[]>;
+  /**
+   * Clubs matching a name, or the one club with that number; the home districts' clubs first.
+   * Throws when unavailable.
+   */
+  searchClubs(query: string, options?: ClubSearchOptions): Promise<Club[]>;
   /** The club with this number, or null when there's none. Throws when unavailable. */
   getClub(clubNumber: string): Promise<Club | null>;
   /**
@@ -419,7 +455,17 @@ export function createClubsClient(options: ClubsClientOptions = {}): ClubsClient
     });
   }
 
-  async function searchClubs(query: string): Promise<Club[]> {
+  /** One upstream search, worldwide or in one district. */
+  function searchOnce(q: string, district?: string): Promise<Club[]> {
+    return cached(`search:${district ?? "*"}:${q.toLowerCase()}`, async () => {
+      const params = new URLSearchParams({ q, limit: String(CLUB_SEARCH_LIMIT) });
+      if (district) params.set("district", district);
+      const json = await getJson(`/api/club/search?${params}`);
+      return json === null ? [] : parseSearchResponse(json);
+    });
+  }
+
+  async function searchClubs(query: string, options: ClubSearchOptions = {}): Promise<Club[]> {
     const trimmed = query.trim().replace(/\s+/g, " ");
     if (isClubNumberQuery(trimmed)) {
       const club = await getClub(trimmed);
@@ -427,11 +473,13 @@ export function createClubsClient(options: ClubsClientOptions = {}): ClubsClient
     }
     if (trimmed.length < CLUB_QUERY_MIN_LENGTH) return [];
     const q = trimmed.slice(0, CLUB_QUERY_MAX_LENGTH);
-    return cached(`search:${q.toLowerCase()}`, async () => {
-      const params = new URLSearchParams({ q, limit: String(CLUB_SEARCH_LIMIT) });
-      const json = await getJson(`/api/club/search?${params}`);
-      return json === null ? [] : parseSearchResponse(json);
-    });
+    const districts = [...new Set(options.homeDistricts ?? [])].slice(0, 3);
+    if (districts.length === 0) return searchOnce(q);
+    const [all, ...home] = await Promise.all([
+      searchOnce(q),
+      ...districts.map((district) => searchOnce(q, district)),
+    ]);
+    return homeClubsFirst(home.flat(), all);
   }
 
   async function listClubs(scope: ClubListScope): Promise<ListedClub[] | null> {
@@ -456,8 +504,8 @@ function client(): ClubsClient {
 }
 
 /** Searches the configured reports API (TM_API_URL), sharing one cache per process. */
-export function searchClubs(query: string): Promise<Club[]> {
-  return client().searchClubs(query);
+export function searchClubs(query: string, options?: ClubSearchOptions): Promise<Club[]> {
+  return client().searchClubs(query, options);
 }
 
 /** Looks a club up in the configured reports API (TM_API_URL). */

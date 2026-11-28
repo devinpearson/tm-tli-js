@@ -4,6 +4,7 @@ import { PDFDocument } from "pdf-lib";
 import {
   A4_LANDSCAPE,
   buildCertificateContent,
+  certificateEarnedAs,
   certificatePdfFilename,
   certificateVerifyUrl,
   findRoundForDate,
@@ -118,10 +119,41 @@ describe("certificate content", () => {
       courseTitle: "Club President Training",
       completedOn: "14 August 2026",
       roundName: "Round 1 2026-27",
+      earnedAs: "of Sandton Speakers",
       code: "TLI-7K3M-Q9TB",
       verifyUrl: "https://tli.example.org/verify/TLI-7K3M-Q9TB",
     });
     expect(buildCertificateContent(completion, null, "https://x").roundName).toBeNull();
+  });
+
+  test("says the office and club it was earned under (9.2)", () => {
+    expect(
+      certificateEarnedAs({
+        officerRole: "Club Treasurer",
+        clubName: "The Breakfast Club Toastmasters",
+        clubNumber: "2028745",
+      }),
+    ).toBe("as Club Treasurer of The Breakfast Club Toastmasters");
+    expect(
+      certificateEarnedAs({
+        officerRole: "Club Secretary",
+        additionalOfficerRoles: ["Club Treasurer", "Sergeant at Arms"],
+        clubName: null,
+        clubNumber: "3888",
+      }),
+    ).toBe("as Club Secretary, Club Treasurer and Sergeant at Arms of Club #3888");
+    expect(certificateEarnedAs({ officerRole: "Area Director" })).toBe("as Area Director");
+    expect(certificateEarnedAs({ officerRole: "Other", clubName: "Pinelands Club" })).toBe(
+      "of Pinelands Club",
+    );
+    expect(certificateEarnedAs({})).toBeNull();
+    expect(
+      buildCertificateContent(
+        { ...completion, officerRole: "Club President", clubName: "Pinelands Club" },
+        null,
+        "https://x",
+      ).earnedAs,
+    ).toBe("as Club President of Pinelands Club");
   });
 
   test("public verification exposes only name, course, date and round", () => {
@@ -163,7 +195,14 @@ describe("wrapText", () => {
 describe("renderCertificatePdf", () => {
   test("produces a one-page A4 landscape PDF", async () => {
     const content = buildCertificateContent(
-      { ...completion, name: "Łucja 李", courseTitle: "A ".repeat(80) },
+      {
+        ...completion,
+        name: "Łucja 李",
+        courseTitle: "A ".repeat(80),
+        officerRole: "Vice President Public Relations",
+        additionalOfficerRoles: ["Club Secretary"],
+        clubName: "Ŵ".repeat(90),
+      },
       { name: "Round 1" },
       "https://tli.example.org",
     );
