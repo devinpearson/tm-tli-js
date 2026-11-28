@@ -16,8 +16,10 @@ For example: `middleware.ts` is now `src/proxy.ts` (Next.js 16 renamed the conve
   `prisma/schema.prisma`, then `bun run db:migrate --name <change>`; migrations are forward-only
   and committed. Production applies them at container start.
 - **Auth:** Auth.js magic links, JWT sessions. Route access rules live in the `authorized`
-  callback in [src/lib/auth.config.ts](src/lib/auth.config.ts) (used by `src/proxy.ts`); public
-  API routes (`/api/health`, `/api/register`, `/api/auth/*`) must be listed there.
+  callback in [src/lib/auth.config.ts](src/lib/auth.config.ts); `src/proxy.ts` runs the full
+  setup from `src/lib/auth.ts`, whose jwt callback re-checks the user once a minute and ends the
+  session of a deleted account. Public API routes (`/api/health`, `/api/register`,
+  `/api/auth/*`) must be listed in `authorized`.
 - **Registration:** `/api/register` only stores a `PendingRegistration`; the `User` is created in
   the adapter's `createUser` (src/lib/auth.ts) when the emailed link is used. Registration and
   sign-in must give the same answer whatever is already registered; differences belong in the

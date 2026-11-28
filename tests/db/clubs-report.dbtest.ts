@@ -120,10 +120,12 @@ describe("GET /api/admin/clubs", () => {
     expect(body.clubs.map((club: ClubStatusRow) => club.clubNumber)).toEqual(["777", CLUB]);
     expect(body.clubs[0]).toMatchObject({
       trainedCount: 0,
-      needed: 4,
       listed: true,
       officialAsOf: "2026-11-25",
+      // Nothing on TLI, so Toastmasters' count decides how many more are needed (8.2).
+      goalSource: "toastmasters",
     });
+    expect(body.clubs[0].needed).toBe(4 - body.clubs[0].officialTrained);
     // Not in the listing, so Toastmasters has no count or date for it.
     expect(body.clubs[1]).toMatchObject({ officialTrained: null, officialAsOf: null });
     expect(body.summary).toMatchObject({ clubs: 2, clubsAtRisk: 2, clubsWithNoneTrained: 1 });

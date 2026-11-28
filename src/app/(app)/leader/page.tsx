@@ -119,6 +119,7 @@ export default async function LeaderPage({
 
   const { round, timeZone, rows, visible, areas, areaFilter, official } = view;
   const now = new Date();
+  const finished = roundStatus(round, now, timeZone) === "past";
   const clubNumbers = rows.flatMap((row) => (row.clubNumber ? [row.clubNumber] : []));
   const [reminders, origin, isAdmin] = await Promise.all([
     loadLastClubReminders(round.id, clubNumbers),
@@ -128,18 +129,20 @@ export default async function LeaderPage({
   const timelines = await loadClubTimelines(clubNumbers, { id: userId, isAdmin }, timeZone);
   const items: ClubReportItem[] = visible.map((club) => ({
     club,
-    actions: club.clubNumber
-      ? clubReminderActions({
-          club,
-          round,
-          last: reminders.get(club.clubNumber) ?? null,
-          now,
-          timeZone,
-          origin,
-          endpoint: LEADER_REMINDER_ENDPOINT,
-          viewerId: userId,
-        })
-      : null,
+    // A finished round shows outcomes, not reminders (backlog 8.2).
+    actions:
+      club.clubNumber && !finished
+        ? clubReminderActions({
+            club,
+            round,
+            last: reminders.get(club.clubNumber) ?? null,
+            now,
+            timeZone,
+            origin,
+            endpoint: LEADER_REMINDER_ENDPOINT,
+            viewerId: userId,
+          })
+        : null,
     notes: club.clubNumber
       ? {
           endpoint: LEADER_NOTES_ENDPOINT,
@@ -168,7 +171,7 @@ export default async function LeaderPage({
     {
       label: `Clubs at ${OFFICERS_TRAINED_GOAL} or more`,
       value: `${summary.clubsMeetingGoal} of ${summary.clubs}`,
-      note: `${OFFICERS_TRAINED_GOAL} or more of the 7 club officer roles trained this round.`,
+      note: `${OFFICERS_TRAINED_GOAL} or more of the 7 club officer roles trained, by TLI's or Toastmasters' count.`,
     },
     {
       label: "Officer roles trained",
@@ -176,9 +179,11 @@ export default async function LeaderPage({
       note: "Across these clubs this round, on TLI.",
     },
     {
-      label: "Clubs needing help",
+      label: finished ? "Clubs that missed the goal" : "Clubs needing help",
       value: String(summary.clubsNeedingHelp),
-      note: `Fewer than ${OFFICERS_TRAINED_GOAL} roles trained so far.`,
+      note: finished
+        ? `Fewer than ${OFFICERS_TRAINED_GOAL} roles trained by the end of the round.`
+        : `Fewer than ${OFFICERS_TRAINED_GOAL} roles trained so far.`,
     },
   ];
 
@@ -325,6 +330,7 @@ export default async function LeaderPage({
       <OfficialAsOf asOf={official.asOf} timeZone={timeZone} now={now} />
 
       <ClubReportList
+        finished={finished}
         items={items}
         invite={invite}
         official={{ audience: "leader", timeZone, now }}
@@ -347,6 +353,12 @@ export default async function LeaderPage({
             "Toastmasters says" is the club's officers-trained count in the official Toastmasters
             reports, with the date of the report. It counts training anywhere and lags by a day or
             more; a line under the count says why the two differ.
+          </li>
+          <li>
+            Goal 9 goes by the higher of the two counts: Toastmasters' records decide the goal and
+            include training anywhere, while TLI's can be ahead of a report that lags. "Meets goal
+            by Toastmasters' count" means theirs is the higher. Once a round has ended, each club
+            shows whether it met the goal.
           </li>
           <li>
             "Remind outstanding officers" emails the club's registered officers who haven't

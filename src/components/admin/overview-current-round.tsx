@@ -172,7 +172,9 @@ export async function OverviewCurrentRound() {
                       {area ? <span className="text-muted-foreground"> · {area}</span> : null}
                     </Link>
                     <span className="shrink-0 tabular-nums text-muted-foreground">
-                      {club.trainedCount}/{CLUB_OFFICER_ROLES.length}, needs {club.needed}
+                      {club.goalCount}/{CLUB_OFFICER_ROLES.length}
+                      {club.goalSource === "toastmasters" ? " (Toastmasters)" : ""}, needs{" "}
+                      {club.needed}
                     </span>
                   </li>
                 );

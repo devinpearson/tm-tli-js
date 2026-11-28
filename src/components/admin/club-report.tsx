@@ -17,6 +17,7 @@ import type { clubReminderActions } from "@/lib/club-reminders";
 import { areaLabel, sectionClubs } from "@/lib/club-sections";
 import {
   type ClubStatusRow,
+  goalStatusLabel,
   type OfficerStatus,
   type OfficialListState,
   officialDifference,
@@ -272,11 +273,8 @@ function clubPlace(club: ClubStatusRow) {
 
 function GoalBadge({ club }: { club: ClubStatusRow }) {
   if (!club.clubNumber) return <Badge variant="outline">Not counted</Badge>;
-  return club.meetsGoal ? (
-    <Badge>Meets goal</Badge>
-  ) : (
-    <Badge variant="secondary">Needs {club.needed} more</Badge>
-  );
+  // "by Toastmasters' count" when their count is the higher one (backlog 8.2).
+  return <Badge variant={club.meetsGoal ? "default" : "secondary"}>{goalStatusLabel(club)}</Badge>;
 }
 
 function officialLabel(club: ClubStatusRow, context: OfficialCountContext | undefined) {
@@ -585,12 +583,18 @@ export function ClubReportList({
   items,
   invite,
   official,
+  finished = false,
 }: {
   items: ClubReportItem[];
   /** The registration link and message for clubs with nobody on TLI. */
   invite?: ClubInvite | null;
   /** How to word Toastmasters' count and the reason for a difference beside each club. */
   official?: OfficialCountContext;
+  /**
+   * The round has ended (backlog 8.2): each club's outcome, met or missed, instead of "Act now"
+   * and the registration link. Callers leave out the reminder actions too.
+   */
+  finished?: boolean;
 }) {
   if (items.length === 0) {
     return (
@@ -603,6 +607,40 @@ export function ClubReportList({
 
   const sections = sectionClubs(items, (item) => item.club);
   const nobody = sections.nobodyYet.length;
+
+  if (finished) {
+    const missed = [...sections.actNow, ...sections.other, ...sections.nobodyYet].filter(
+      (item) => item.club.clubNumber,
+    );
+    return (
+      <div className="space-y-8">
+        <Section
+          id="clubs-missed"
+          title="Missed goal 9"
+          count={missed.length}
+          description={`Fewer than ${OFFICERS_TRAINED_GOAL} of the 7 roles trained by the end of the round, by the higher of TLI's and Toastmasters' counts.`}
+        >
+          <ClubTable
+            items={missed}
+            caption="Clubs that missed goal 9 this round: officer training status per role"
+            context={official}
+          />
+        </Section>
+        <Section
+          id="clubs-met"
+          title="Met goal 9"
+          count={sections.atGoal.length}
+          description={`${OFFICERS_TRAINED_GOAL} or more of the 7 roles trained in the round, by TLI's or Toastmasters' count.`}
+        >
+          <CompactClubList
+            items={sections.atGoal}
+            label="Clubs that met goal 9"
+            context={official}
+          />
+        </Section>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-8">
@@ -623,7 +661,7 @@ export function ClubReportList({
         id="clubs-at-goal"
         title="At the goal"
         count={sections.atGoal.length}
-        description={`${OFFICERS_TRAINED_GOAL} or more of the 7 roles trained this round. Open a club to see who's left.`}
+        description={`${OFFICERS_TRAINED_GOAL} or more of the 7 roles trained this round, by TLI's or Toastmasters' count. Open a club to see who's left.`}
       >
         <CompactClubList items={sections.atGoal} label="Clubs at the goal" context={official} />
       </Section>

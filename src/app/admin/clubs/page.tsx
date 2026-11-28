@@ -74,6 +74,7 @@ export default async function AdminClubsPage({
     Object.entries(filters).filter(([, value]) => value),
   );
   const now = new Date();
+  const finished = roundStatus(round, now, timeZone) === "past";
   const clubNumbers = visible.flatMap((club) => (club.clubNumber ? [club.clubNumber] : []));
   const [reminders, origin, timelines] = await Promise.all([
     loadLastClubReminders(round.id, clubNumbers),
@@ -82,17 +83,19 @@ export default async function AdminClubsPage({
   ]);
   const items: ClubReportItem[] = visible.map((club) => ({
     club,
-    actions: club.clubNumber
-      ? clubReminderActions({
-          club,
-          round,
-          last: reminders.get(club.clubNumber) ?? null,
-          now,
-          timeZone,
-          origin,
-          viewerId: admin.id,
-        })
-      : null,
+    // A finished round shows outcomes, not reminders (backlog 8.2).
+    actions:
+      club.clubNumber && !finished
+        ? clubReminderActions({
+            club,
+            round,
+            last: reminders.get(club.clubNumber) ?? null,
+            now,
+            timeZone,
+            origin,
+            viewerId: admin.id,
+          })
+        : null,
     notes: club.clubNumber
       ? {
           endpoint: "/api/admin/clubs/notes",
@@ -158,6 +161,12 @@ export default async function AdminClubsPage({
             elsewhere (credit them on TLI).
           </li>
           <li>
+            Goal 9 goes by the higher of the two counts: Toastmasters' records decide the goal and
+            include training anywhere, while TLI's can be ahead of a report that lags. "Meets goal
+            by Toastmasters' count" means theirs is the higher. Once a round has ended, each club
+            shows whether it met the goal.
+          </li>
+          <li>
             "Trained (in person)" means an admin credited the officer with training done outside
             TLI's courses, such as at a TLI event, under Users or{" "}
             <Link href="/admin/clubs/attendance">from an attendance list</Link>. A credit counts
@@ -210,6 +219,7 @@ export default async function AdminClubsPage({
       <OfficialListNotice official={official} />
       <OfficialAsOf asOf={official.asOf} timeZone={timeZone} now={now} />
       <ClubReportList
+        finished={finished}
         items={items}
         invite={invite}
         official={{

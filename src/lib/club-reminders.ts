@@ -160,7 +160,7 @@ function clubLabel(club: Pick<ClubStatusRow, "clubName" | "clubNumber">): string
  * members who aren't officers). Roles nobody holds on TLI are listed as "not signed up yet".
  */
 export function clubWhatsAppMessage(input: {
-  club: Pick<ClubStatusRow, "clubName" | "clubNumber" | "roles" | "trainedCount" | "needed">;
+  club: Pick<ClubStatusRow, "clubName" | "clubNumber" | "roles" | "goalCount" | "needed">;
   roundName: string;
   roundEndsOn: Date;
   url: string;
@@ -169,8 +169,8 @@ export function clubWhatsAppMessage(input: {
   const lines = [
     `Hi ${clubLabel(club)} officers! Officer training for ${input.roundName} closes on ${formatRoundDate(input.roundEndsOn)}.`,
     club.needed > 0
-      ? `We have ${club.trainedCount} of ${CLUB_OFFICER_ROLES.length} officers trained and need ${club.needed} more for Distinguished Club Program goal 9 (${OFFICERS_TRAINED_GOAL} officers trained).`
-      : `We have ${club.trainedCount} of ${CLUB_OFFICER_ROLES.length} officers trained, so we've reached ${OFFICERS_TRAINED_GOAL}. Let's get everyone done.`,
+      ? `We have ${club.goalCount} of ${CLUB_OFFICER_ROLES.length} officers trained and need ${club.needed} more for Distinguished Club Program goal 9 (${OFFICERS_TRAINED_GOAL} officers trained).`
+      : `We have ${club.goalCount} of ${CLUB_OFFICER_ROLES.length} officers trained, so we've reached ${OFFICERS_TRAINED_GOAL}. Let's get everyone done.`,
   ];
   const waiting = club.roles
     .filter((role) => role.status !== "trained")
@@ -189,7 +189,7 @@ export function clubWhatsAppMessage(input: {
  * 30 Nov"), and the WhatsApp message. Used by the admin Clubs report and the leader view alike.
  */
 export function clubReminderActions(input: {
-  club: Pick<ClubStatusRow, "clubName" | "clubNumber" | "roles" | "trainedCount" | "needed">;
+  club: Pick<ClubStatusRow, "clubName" | "clubNumber" | "roles" | "goalCount" | "needed">;
   round: RoundDates;
   last: LastClubReminder | null;
   now: Date;
@@ -235,7 +235,7 @@ export function clubReminderActions(input: {
 export function buildClubReminderEmail(input: {
   /** `roles`, when given, are every role they're outstanding for (one email per person). */
   officer: Pick<OutstandingOfficer, "name" | "role" | "status"> & { roles?: readonly string[] };
-  club: Pick<ClubStatusRow, "clubName" | "clubNumber" | "trainedCount" | "needed">;
+  club: Pick<ClubStatusRow, "clubName" | "clubNumber" | "goalCount" | "needed">;
   roundName: string;
   roundEndsOn: Date;
   senderName: string;
@@ -251,8 +251,8 @@ export function buildClubReminderEmail(input: {
       : `Finish your officer training by ${ends}`;
   const progress =
     input.club.needed > 0
-      ? `${club} has ${input.club.trainedCount} of ${CLUB_OFFICER_ROLES.length} officers trained for ${input.roundName} and needs ${input.club.needed} more for Distinguished Club Program goal 9 (${OFFICERS_TRAINED_GOAL} officers trained).`
-      : `${club} has ${input.club.trainedCount} of ${CLUB_OFFICER_ROLES.length} officers trained for ${input.roundName}. Your training still counts for you and the club.`;
+      ? `${club} has ${input.club.goalCount} of ${CLUB_OFFICER_ROLES.length} officers trained for ${input.roundName} and needs ${input.club.needed} more for Distinguished Club Program goal 9 (${OFFICERS_TRAINED_GOAL} officers trained).`
+      : `${club} has ${input.club.goalCount} of ${CLUB_OFFICER_ROLES.length} officers trained for ${input.roundName}. Your training still counts for you and the club.`;
   const roles = input.officer.roles?.length ? input.officer.roles : [input.officer.role];
   const asRoles = roles.join(" and ");
   const yours =

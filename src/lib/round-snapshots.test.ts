@@ -72,6 +72,8 @@ function club(
     clubStatus: "Active",
     roles,
     trainedCount,
+    goalCount: trainedCount,
+    goalSource: "tli" as const,
     needed: Math.max(0, 4 - trainedCount),
     meetsGoal: clubNumber !== null && trainedCount >= 4,
     officialTrained: null,

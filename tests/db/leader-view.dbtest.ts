@@ -112,13 +112,19 @@ describe("leader view", () => {
     if (!view?.round) throw new Error("expected a round");
     expect(scopesAsked).toEqual([{ district: "74" }]);
     expect(clubNumbers(view.rows)).toEqual(["1001", "1004"]);
-    // At risk first: nobody trained at 1004.
-    expect(view.rows.map((row) => row.clubNumber)).toEqual(["1004", "1001"]);
-    expect(view.rows[1]).toMatchObject({
+    // Toastmasters counts 2 at both, higher than TLI's, so both need 2 more (8.2).
+    const club1001 = view.rows.find((row) => row.clubNumber === "1001");
+    expect(club1001).toMatchObject({
       trainedCount: 1,
-      needed: 3,
+      goalCount: 2,
+      goalSource: "toastmasters",
+      needed: 2,
       officialTrained: 2,
       officialAsOf: "2026-11-25",
+    });
+    expect(view.rows.find((row) => row.clubNumber === "1004")).toMatchObject({
+      trainedCount: 0,
+      needed: 2,
     });
     expect(view.official).toMatchObject({ state: "ok", asOf: "2026-11-25" });
     expect(view.areas.map((item) => item.key)).toEqual(["D01"]);

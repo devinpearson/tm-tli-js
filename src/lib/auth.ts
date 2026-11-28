@@ -17,6 +17,7 @@ import {
   PENDING_REGISTRATION_TTL_MS,
   userFieldsFromPending,
 } from "@/lib/registration";
+import { applySessionUser, needsSessionRecheck } from "@/lib/session-check";
 
 /** What the database says about an email address; see src/lib/registration.ts. */
 async function getEmailAccountState(email: string): Promise<EmailAccountState> {
@@ -113,7 +114,7 @@ const adapter: Adapter = {
 export const { handlers, auth, signIn, signOut } = NextAuth({
   ...authConfig,
   adapter,
-  // JWT keeps middleware Edge-compatible (database sessions need Prisma on Edge)
+  // JWT sessions; the jwt callback re-checks the user (src/lib/session-check.ts).
   session: { strategy: "jwt" },
   providers: [emailProvider],
   callbacks: {
@@ -163,16 +164,16 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         token.memberNumber = user.memberNumber;
       }
 
-      if (token.id && (user || trigger === "update")) {
+      // Look the user up again on sign-in, on update() and at least once a minute: a deleted
+      // account ends the session, and the role and name stay current (src/lib/session-check.ts).
+      const now = Date.now();
+      if (token.id && (user || trigger === "update" || needsSessionRecheck(token, now))) {
         const dbUser = await prisma.user.findUnique({
           where: { id: token.id as string },
           select: { role: true, memberNumber: true, name: true },
         });
-        if (dbUser) {
-          token.role = dbUser.role;
-          token.memberNumber = dbUser.memberNumber;
-          token.name = dbUser.name;
-        }
+        if (!dbUser) logger.info("Session ended: the account no longer exists");
+        return applySessionUser(token, dbUser, now);
       }
 
       return token;

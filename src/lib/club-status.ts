@@ -107,8 +107,17 @@ export type ClubStatusRow = {
   roles: RoleStatus[];
   /** Roles trained this round (TLI's count). */
   trainedCount: number;
-  /** More roles to train to reach OFFICERS_TRAINED_GOAL; 0 once met. */
+  /**
+   * The count goal 9 is judged by (backlog 8.2): the higher of TLI's and Toastmasters' counts.
+   * Toastmasters' records decide the goal and include training done anywhere; TLI's can be ahead
+   * of a report that lags. See goalCount().
+   */
+  goalCount: number;
+  /** Whose count `goalCount` is: "toastmasters" only when theirs is the higher. */
+  goalSource: GoalSource;
+  /** More roles to train to reach OFFICERS_TRAINED_GOAL, by goalCount; 0 once met. */
   needed: number;
+  /** goalCount has reached OFFICERS_TRAINED_GOAL. */
   meetsGoal: boolean;
   /** Toastmasters' own count of officers trained for the matching period, when known. */
   officialTrained: number | null;
@@ -119,6 +128,31 @@ export type ClubStatusRow = {
   /** Completions by people whose role isn't a club officer role; they don't count. */
   otherCompletions: TrainedPerson[];
 };
+
+export type GoalSource = "tli" | "toastmasters";
+
+/**
+ * The count goal 9 is judged by: Toastmasters' when it's higher than TLI's (training elsewhere,
+ * or officers not on TLI), else TLI's (Toastmasters' report lags a day or more). A club meets
+ * the goal when either count reaches OFFICERS_TRAINED_GOAL.
+ */
+export function goalCount(
+  trainedCount: number,
+  officialTrained: number | null,
+): { count: number; source: GoalSource } {
+  if (officialTrained !== null && officialTrained > trainedCount) {
+    return { count: Math.min(officialTrained, CLUB_OFFICER_ROLES.length), source: "toastmasters" };
+  }
+  return { count: trainedCount, source: "tli" };
+}
+
+/** "Needs 3 more" / "Meets goal", with "by Toastmasters' count" when theirs decided it. */
+export function goalStatusLabel(
+  row: Pick<ClubStatusRow, "meetsGoal" | "needed" | "goalSource">,
+): string {
+  const base = row.meetsGoal ? "Meets goal" : `Needs ${row.needed} more`;
+  return row.goalSource === "toastmasters" ? `${base} by Toastmasters' count` : base;
+}
 
 /** Trained only through in-person credits (nobody in the role finished a course online). */
 export function trainedInPersonOnly(role: Pick<RoleStatus, "status" | "trained">): boolean {
@@ -292,6 +326,8 @@ export function buildClubStatus(input: {
 
     const trainedCount = roles.filter((role) => role.status === "trained").length;
     const hasClub = key !== "";
+    const officialTrained = listed ? officialTrainedCount(listed, input.round) : null;
+    const goal = goalCount(trainedCount, hasClub ? officialTrained : null);
     rows.push({
       clubNumber: hasClub ? key : null,
       clubName: hasClub
@@ -303,9 +339,11 @@ export function buildClubStatus(input: {
       clubStatus: listed?.status ?? null,
       roles,
       trainedCount,
-      needed: hasClub ? Math.max(0, OFFICERS_TRAINED_GOAL - trainedCount) : 0,
-      meetsGoal: hasClub && trainedCount >= OFFICERS_TRAINED_GOAL,
-      officialTrained: listed ? officialTrainedCount(listed, input.round) : null,
+      goalCount: goal.count,
+      goalSource: goal.source,
+      needed: hasClub ? Math.max(0, OFFICERS_TRAINED_GOAL - goal.count) : 0,
+      meetsGoal: hasClub && goal.count >= OFFICERS_TRAINED_GOAL,
+      officialTrained,
       officialAsOf: listed?.asOf ?? null,
       listed: Boolean(listed),
       otherCompletions: reportRow?.otherCompletions ?? [],
@@ -394,7 +432,7 @@ function personLabel(person: TrainedPerson, withRole = false, memberNumbers = tr
 /**
  * The Clubs report as CSV. The first columns are the ones the report has always had (trained
  * names per role); the status columns, "Needs", Toastmasters' count and who's outstanding follow,
- * then how many roles were trained in person only. People credited in person are marked
+ * then how many roles were trained in person only and whose count the goal went by. People credited in person are marked
  * "[in person]".
  *
  * `memberNumbers: false` leaves members' numbers out (the leader view's export).
@@ -422,6 +460,8 @@ export function clubStatusCsv(
     ...CLUB_OFFICER_ROLES.map((role) => `${role} status`),
     "Outstanding officers",
     "Roles trained in person",
+    // Whose count "Meets goal" and "Needs" go by: the higher of TLI's and Toastmasters' (8.2).
+    "Goal counted by",
   ];
   const lines = rows.map((row) =>
     [
@@ -448,6 +488,7 @@ export function clubStatusCsv(
         )
         .join("; "),
       row.clubNumber ? trainedRoleCounts(row).inPerson : "",
+      row.clubNumber ? (row.goalSource === "toastmasters" ? "Toastmasters" : "TLI") : "",
     ]
       .map(csvCell)
       .join(","),

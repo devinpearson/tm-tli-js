@@ -37,6 +37,8 @@ export type CompletionSnapshot = {
 export type ClubTotal = {
   clubName: string | null;
   trainedCount: number;
+  /** The count goal 9 is judged by (higher of TLI's and Toastmasters'); trainedCount if absent. */
+  goalCount?: number;
   needed: number;
   meetsGoal: boolean;
 };
@@ -114,7 +116,8 @@ export function completionImpact(input: {
     clubName: club?.clubName?.trim() || completion.clubName?.trim() || `Club ${clubNumber}`,
     club: club
       ? {
-          trainedCount: club.trainedCount,
+          // The count goal 9 is judged by: Toastmasters' when it's higher (backlog 8.2).
+          trainedCount: club.goalCount ?? club.trainedCount,
           total: CLUB_OFFICER_ROLES.length,
           needed: club.needed,
           meetsGoal: club.meetsGoal,

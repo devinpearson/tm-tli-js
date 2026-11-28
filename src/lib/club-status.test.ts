@@ -4,6 +4,8 @@ import {
   type ClubOfficer,
   clubStatusCsv,
   districtsToList,
+  goalCount,
+  goalStatusLabel,
   MAX_LISTED_DISTRICTS,
   officialDifference,
   officialPeriodFor,
@@ -171,8 +173,10 @@ describe("buildClubStatus", () => {
     const quiet = rows[0];
     expect(quiet.listed).toBe(true);
     expect(quiet.trainedCount).toBe(0);
-    expect(quiet.needed).toBe(4);
     expect(quiet.officialTrained).toBe(3);
+    // Toastmasters' 3 is the higher count, so one more is needed.
+    expect(quiet.needed).toBe(1);
+    expect(quiet.goalSource).toBe("toastmasters");
     expect(quiet.roles.every((item) => item.status === "not_registered")).toBe(true);
     // The listing's details win over the profile's.
     expect(rows[1].clubName).toBe("Speakers Corner TM");
@@ -230,8 +234,16 @@ describe("buildClubStatus", () => {
       ],
       officers: [],
       listedClubs: [
-        listed({ clubNumber: "3", clubName: "Zulu Club" }),
-        listed({ clubNumber: "4", clubName: "Alpha Club" }),
+        listed({
+          clubNumber: "3",
+          clubName: "Zulu Club",
+          officersTrained: { round1: 0, round2: 0 },
+        }),
+        listed({
+          clubNumber: "4",
+          clubName: "Alpha Club",
+          officersTrained: { round1: 0, round2: 0 },
+        }),
       ],
       round,
     });
@@ -324,15 +336,17 @@ describe("clubStatusCsv", () => {
       '"Meets goal"',
       '"Club President"',
     ]);
-    expect(columns).toHaveLength(9 + CLUB_OFFICER_ROLES.length + 4 + CLUB_OFFICER_ROLES.length + 1);
+    expect(columns).toHaveLength(9 + CLUB_OFFICER_ROLES.length + 4 + CLUB_OFFICER_ROLES.length + 2);
+    expect(columns.at(-1)).toBe('"Goal counted by"');
     expect(header).toContain('"Club Secretary status"');
     expect(header).toContain('"Toastmasters count"');
     expect(row).toContain('"1/7"');
     expect(row).toContain('"No"');
     expect(row).toContain('"\'=Ann #100"');
     expect(row).toContain('"Bob #100 (Area Director)"');
-    expect(row).toContain('"3"');
+    // Needs 2: Toastmasters' 2 is higher than TLI's 1.
     expect(row).toContain('"2"');
+    expect(row.endsWith('"Toastmasters"')).toBe(true);
     expect(row).toContain('"In progress"');
     expect(row).toContain('"Not registered"');
     expect(row).toContain('"Cy Sec (Club Secretary, in progress)"');
@@ -393,10 +407,10 @@ describe("in-person training credits", () => {
   test("are marked in the CSV", () => {
     const rows = buildClubStatus({ completions: [credited()], officers: [], round });
     const [header, line] = clubStatusCsv(rows, "Round 1").split("\r\n");
-    expect(header.endsWith('"Roles trained in person"')).toBe(true);
+    expect(header.endsWith('"Roles trained in person","Goal counted by"')).toBe(true);
     expect(line).toContain('"Bob Jones #100 [in person]"');
     expect(line).toContain('"Trained (in person)"');
-    expect(line.endsWith('"1"')).toBe(true);
+    expect(line.endsWith('"1","TLI"')).toBe(true);
   });
 });
 
@@ -473,5 +487,57 @@ describe("more than one officer role per person", () => {
       round,
     });
     expect(clubStatusCsv(rows, "Round")).toContain("Ann Smith #100 (Area Director + Other)");
+  });
+});
+
+describe("goal 9 by the higher count (backlog 8.2)", () => {
+  test("goalCount: Toastmasters' count only when it's higher", () => {
+    expect(goalCount(1, 7)).toEqual({ count: 7, source: "toastmasters" });
+    expect(goalCount(3, 2)).toEqual({ count: 3, source: "tli" });
+    expect(goalCount(2, 2)).toEqual({ count: 2, source: "tli" });
+    expect(goalCount(2, null)).toEqual({ count: 2, source: "tli" });
+    // Never more than the seven roles.
+    expect(goalCount(0, 9)).toEqual({ count: 7, source: "toastmasters" });
+  });
+
+  test("a club Toastmasters counts at 4 or more meets the goal, whatever TLI has", () => {
+    // Round 1 ends 31 August: the listing's round1 figure applies.
+    const [row] = buildClubStatus({
+      completions: [completion({ clubNumber: "777" })],
+      officers: [],
+      listedClubs: [listed({ officersTrained: { round1: 5, round2: 0 } })],
+      round,
+    });
+    expect(row.trainedCount).toBe(1);
+    expect(row).toMatchObject({
+      goalCount: 5,
+      goalSource: "toastmasters",
+      needed: 0,
+      meetsGoal: true,
+    });
+    expect(goalStatusLabel(row)).toBe("Meets goal by Toastmasters' count");
+  });
+
+  test("needed counts from the higher figure; TLI ahead of a lagging report keeps TLI's", () => {
+    const [behind] = buildClubStatus({
+      completions: [completion({ clubNumber: "777" })],
+      officers: [],
+      listedClubs: [listed({ officersTrained: { round1: 2, round2: 0 } })],
+      round,
+    });
+    expect(behind).toMatchObject({ goalCount: 2, goalSource: "toastmasters", needed: 2 });
+    expect(goalStatusLabel(behind)).toBe("Needs 2 more by Toastmasters' count");
+
+    const roles = ["Club President", "Club Secretary", "Club Treasurer"];
+    const [ahead] = buildClubStatus({
+      completions: roles.map((officerRole, index) =>
+        completion({ userId: `a${index}`, clubNumber: "777", officerRole }),
+      ),
+      officers: [],
+      listedClubs: [listed({ officersTrained: { round1: 1, round2: 0 } })],
+      round,
+    });
+    expect(ahead).toMatchObject({ goalCount: 3, goalSource: "tli", needed: 1, meetsGoal: false });
+    expect(goalStatusLabel(ahead)).toBe("Needs 1 more");
   });
 });

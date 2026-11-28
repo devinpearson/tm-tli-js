@@ -682,7 +682,7 @@ his record.
 - At the start of a round (or when the term changes), ask officers to confirm their role: "Still
   Club Secretary? Update your role after the elections."
 
-### 8.2 Count Toastmasters' figure towards the goal (M)
+### 8.2 Count Toastmasters' figure towards the goal (M) — done 28 November 2026
 
 Pinelands Club finished Round 1 with Toastmasters saying 7 officers trained, but the leader page
 says "1/7 trained on TLI · Needs 3 more", counts it among "Clubs needing help", lists it under
@@ -694,6 +694,14 @@ records; TLI only sees its own training.
 - The tiles, Act now, closest to the goal and the admin overview use the same rule.
 - A finished round shows each club's outcome (met or missed, by whose count) instead of Act now
   and reminder buttons.
+
+Built: each club row has a goal count, the higher of TLI's and Toastmasters' (goalCount in
+src/lib/club-status.ts), and "needed" and "meets goal" use it, so the tiles, sections, admin
+overview, round snapshots, reminder and WhatsApp texts and the completion note follow. The badge
+says "Meets goal by Toastmasters' count" when theirs decided it, and the Clubs CSV gains a "Goal
+counted by" column. A finished round lists "Missed goal 9" and "Met goal 9" without reminders, and
+its tile reads "Clubs that missed the goal". My club still shows TLI's count only: it makes no
+outside call.
 
 ### 8.3 Club visits for Area Directors (M)
 
@@ -712,12 +720,18 @@ Pieter, as VP Education, wanted to chase his fellow officers by email, not only 
 message. The President and VP Education could send the same "Remind outstanding officers" email
 from My club, sharing the per-club limit with leaders so nobody gets it twice.
 
-### 8.5 End sessions of deleted accounts (S)
+### 8.5 End sessions of deleted accounts (S) — done 28 November 2026
 
 A browser stayed signed in to an account after it was deleted (the demo account from the last
 walk-through): sessions are JWTs and nothing checks the user still exists. Someone who deletes
 their account, or the duplicate removed by a merge, stays signed in until the session expires.
 Check the user on each session refresh and sign out when they're gone.
+
+Built: the jwt callback looks the user up again at least once a minute (src/lib/session-check.ts)
+and ends the session when the account is gone; the same lookup keeps the role and name current,
+so a role change applies within a minute. The proxy now runs the full Auth.js setup (it runs on
+Node in Next.js 16), so the check clears the cookie there and a page never bounces between
+/login and /dashboard.
 
 ### 8.6 Data requests handled by admins (S–M)
 

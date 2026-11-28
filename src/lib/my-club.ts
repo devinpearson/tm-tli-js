@@ -14,7 +14,12 @@ import { clubWhatsAppMessage, shortName } from "@/lib/club-reminders";
 /** Re-exported: "Pat P." (defined beside the reminder labels, which use it too). */
 export { shortName };
 
-import { type ClubStatusRow, loadClubStatus, type OfficerStatus } from "@/lib/club-status";
+import {
+  type ClubStatusRow,
+  type GoalSource,
+  loadClubStatus,
+  type OfficerStatus,
+} from "@/lib/club-status";
 import { canonicalClubNumber } from "@/lib/clubs";
 import {
   CLUB_OFFICER_ROLES,
@@ -85,6 +90,9 @@ export type MyClubView = {
   clubName: string | null;
   round: { id: string; name: string; endsLabel: string };
   trainedCount: number;
+  /** The count goal 9 is judged by, and whose it is (ClubStatusRow.goalCount). */
+  goalCount: number;
+  goalSource: GoalSource;
   total: number;
   needed: number;
   meetsGoal: boolean;
@@ -92,10 +100,20 @@ export type MyClubView = {
   whatsAppMessage: string;
 };
 
-/** "3 of 7 trained, needs 1 more" or "4 of 7 trained, goal reached". */
-export function clubProgressLabel(view: Pick<MyClubView, "trainedCount" | "needed">): string {
-  const base = `${view.trainedCount} of ${CLUB_OFFICER_ROLES.length} trained`;
-  return view.needed > 0 ? `${base}, needs ${view.needed} more` : `${base}, goal reached`;
+/**
+ * "3 of 7 trained, needs 1 more" or "4 of 7 trained, goal reached"; when Toastmasters' count is
+ * higher, it says so: "1 of 7 trained on TLI; Toastmasters counts 5, goal reached".
+ */
+export function clubProgressLabel(
+  view: Pick<MyClubView, "trainedCount" | "needed"> &
+    Partial<Pick<MyClubView, "goalCount" | "goalSource">>,
+): string {
+  const total = CLUB_OFFICER_ROLES.length;
+  const outcome = view.needed > 0 ? `needs ${view.needed} more` : "goal reached";
+  if (view.goalSource === "toastmasters" && view.goalCount !== undefined) {
+    return `${view.trainedCount} of ${total} trained on TLI; Toastmasters counts ${view.goalCount}, ${outcome}`;
+  }
+  return `${view.trainedCount} of ${total} trained, ${outcome}`;
 }
 
 /**
@@ -134,6 +152,8 @@ export function buildMyClubView(input: {
       endsLabel: roundEndsLabel(round, input.now ?? new Date(), input.timeZone),
     },
     trainedCount: row.trainedCount,
+    goalCount: row.goalCount,
+    goalSource: row.goalSource,
     total: CLUB_OFFICER_ROLES.length,
     needed: row.needed,
     meetsGoal: row.meetsGoal,
@@ -164,6 +184,8 @@ export function emptyClubRow(clubNumber: string, clubName: string | null): ClubS
       outstanding: [],
     })),
     trainedCount: 0,
+    goalCount: 0,
+    goalSource: "tli",
     needed: OFFICERS_TRAINED_GOAL,
     meetsGoal: false,
     officialTrained: null,
