@@ -646,6 +646,108 @@ district's time zone for the completion date and round (formatCertificateDate, f
 so a course finished at 00:30 in Johannesburg is dated that day and counts for the round that day
 is in, as club counting already did.
 
+## Wave 8: third persona walk-through (28 November 2026)
+
+Three more personas used the app in the browser after wave 7, with demo data in Area C02 of
+District 74 (five real clubs from the reports API, Round 1 finished and Round 2 a day old, an
+officer-training course with a video, a reading and a quiz, a VP Education course and an Area
+Director course). Two persona agents described what they'd expect first:
+
+- **Pieter**, 62, VP Education of Pinelands Club on a desktop: Club Secretary last round, trained
+  then; comes back for Round 2 after the elections to change his role and retrain.
+- **Ayesha**, newly appointed Area C02 Director on her phone: five clubs with Toastmasters' Round 1
+  counts of 7, 6, 2, 7 and 4; club visits are due.
+- **Karin**, the District Director (admin): the round's start, a member's data request, reports
+  for the district council.
+
+What worked well: signing in again by email, the course page's "Count this course for Round 2"
+with what Round 1 counted for, changing the officer role on the profile without re-registering,
+My club naming who is done, in progress or missing, the leader page's Act now order and the
+leader's own training card, Toastmasters' count with its date and reason, and the admin's
+completion history showing the club and role each completion was earned under.
+
+### 8.1 Bring returning officers into the new round (M)
+
+Pieter's dashboard says "Start here: Area Director: Your First Club Visit", a course for another
+role, and lists his core course as "Completed on 10 July 2026" with nothing saying it counted for
+Round 1 and not Round 2; only the course page offers "Start again". My club shows him "Not started"
+with no sign he was trained last round, which is what he said would make him think the site lost
+his record.
+
+- "Start here" never suggests a course for another role; with nothing left for theirs, it
+  suggests retaking officer training for the new round, or nothing.
+- On the dashboard and course list, an officer-training course completed in an earlier round says
+  "Completed in Round 1 · start again to count for Round 2", with the button.
+- My club says "Trained in Round 1, not yet this round" for that officer.
+- At the start of a round (or when the term changes), ask officers to confirm their role: "Still
+  Club Secretary? Update your role after the elections."
+
+### 8.2 Count Toastmasters' figure towards the goal (M)
+
+Pinelands Club finished Round 1 with Toastmasters saying 7 officers trained, but the leader page
+says "1/7 trained on TLI · Needs 3 more", counts it among "Clubs needing help", lists it under
+"Act now" and offers reminders for a round that has ended. Goal 9 is decided by Toastmasters'
+records; TLI only sees its own training.
+
+- A club meets the goal when either count reaches 4; "needs N more" uses the higher of the two,
+  with a line saying which.
+- The tiles, Act now, closest to the goal and the admin overview use the same rule.
+- A finished round shows each club's outcome (met or missed, by whose count) instead of Act now
+  and reminder buttons.
+
+### 8.3 Club visits for Area Directors (M)
+
+Ayesha's first job is the club visits: Distinguished Area needs visit reports for at least 75% of
+the area's clubs in each round, and she wanted to log what she found ("President new, VPE
+unreachable") for her Division Director. Notes exist, but nothing records a visit.
+
+- Mark a club visited in a round (date, and whether the report went to Toastmasters), from the
+  club's card on the leader page; it shows in the club's timeline beside notes.
+- The leader page says "Visits: 2 of 5 this round, 4 needed for Distinguished Area", and the
+  Division Director sees it per area.
+
+### 8.4 Let club officers remind their own club (S–M)
+
+Pieter, as VP Education, wanted to chase his fellow officers by email, not only the WhatsApp
+message. The President and VP Education could send the same "Remind outstanding officers" email
+from My club, sharing the per-club limit with leaders so nobody gets it twice.
+
+### 8.5 End sessions of deleted accounts (S)
+
+A browser stayed signed in to an account after it was deleted (the demo account from the last
+walk-through): sessions are JWTs and nothing checks the user still exists. Someone who deletes
+their account, or the duplicate removed by a merge, stays signed in until the session expires.
+Check the user on each session refresh and sign out when they're gone.
+
+### 8.6 Data requests handled by admins (S–M)
+
+Members who email the district to have their data deleted or sent to them (POPIA) can't be helped
+by an admin: only the member can do either, from their own profile. Add both to the admin's user
+page, with a typed confirmation for deletion and an audit entry.
+
+### 8.7 Reports that match the round (S)
+
+The progress report lists Pieter's July completion under "Vice President Education", his role
+now, though he earned it as Club Secretary. It has no round filter, though the council asks about
+this round, and its dates read "10/07/2026" where the rest of the app says "10 Jul 2026".
+
+- Completed rows show the club and role from the completion, not the current profile.
+- Add a round filter (by completion date, in TLI_TIME_ZONE).
+- Write dates as everywhere else.
+
+### 8.8 Small things
+
+- The profile says "Member #PN-02345671 · LEARNER": the access level's internal name.
+- "Pieter van der Merwe" shows as "Pieter M."; surnames with particles (van der, de, du) should
+  give "Pieter v.d. M." or the full surname.
+- Ayesha's own club, Nedbank Cape, is listed under "Nobody on TLI yet" though she's registered
+  there (as Area Director): say "No officers on TLI yet".
+- "Low" after The Grove Club's place is Toastmasters' club status with no explanation.
+- A day into Round 2 the admin overview says "Clubs at risk: 123": early in a round, say how long
+  it has been running instead of calling every club at risk.
+- The admin user page says "Area 02" where every other page says "Area C02".
+- After saving the profile, "Profile updated." is easy to miss at the end of a long form.
+
 ## Suggested order
 
 1. Wave 1 first: 1.1 and 1.3 are the ones that undermine the completion record.
