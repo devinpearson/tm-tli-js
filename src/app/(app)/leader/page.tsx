@@ -4,17 +4,10 @@ import { redirect } from "next/navigation";
 
 import { type ClubReportItem, ClubReportList } from "@/components/admin/club-report";
 import { OfficialAsOf } from "@/components/admin/official-as-of";
+import { AreaSummaryTable } from "@/components/leader/area-summary";
 import { LeaderTrainingCard } from "@/components/leader/leader-training-card";
 import { ExternalButtonLink } from "@/components/ui/button-link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import { requireAdmin } from "@/lib/admin";
 import { auth } from "@/lib/auth";
 import { getAppOrigin } from "@/lib/certificates";
@@ -32,6 +25,12 @@ import {
   summarizeVisits,
   visitsNeeded,
 } from "@/lib/club-visits";
+import {
+  areaSummaryText,
+  buildAreaSummary,
+  latestFollowUps,
+  visitDueText,
+} from "@/lib/council-summary";
 import { loadLeaderTrainingFor } from "@/lib/leader-roster";
 import { areaKey, leaderSummary, loadLeaderView, scopeLabel } from "@/lib/leader-scopes";
 import { loadTrainedLastRound } from "@/lib/my-club";
@@ -250,11 +249,24 @@ export default async function LeaderPage({
                   : `${visitSummary.needed} needed for Distinguished Area`,
               reportsSentText(visitSummary.reported),
               `${visitRound.name} (${visitRound.dates})`,
-            ].join(" · "),
+              // While the round is open: when the reports are due (backlog 9.3).
+              visitDueText(visitRound, today),
+            ]
+              .filter(Boolean)
+              .join(" · "),
           },
         ]
       : []),
   ];
+
+  // The council summary (backlog 9.3): one row per area in scope, from every club in scope.
+  const areaSummary = buildAreaSummary({
+    areaKeys: areas.map((item) => item.key),
+    rows,
+    visits: visitStatuses,
+    areaDirectors: training.areaDirectors?.state === "ok" ? training.areaDirectors.positions : null,
+    followUps: latestFollowUps(timelines),
+  });
 
   return (
     <div className="space-y-6">
@@ -345,59 +357,19 @@ export default async function LeaderPage({
       </div>
 
       {showAreas && areas.length > 0 ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>
-              <h3>By area</h3>
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <Table>
-              <caption className="sr-only">
-                Clubs, clubs at the goal and clubs visited in each area
-              </caption>
-              <TableHeader>
-                <TableRow>
-                  <TableHead scope="col">Area</TableHead>
-                  <TableHead scope="col">Clubs</TableHead>
-                  <TableHead scope="col">At {OFFICERS_TRAINED_GOAL}+</TableHead>
-                  {visitRound ? <TableHead scope="col">Visited</TableHead> : null}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {areas.map((item) => {
-                  const params = new URLSearchParams({ round: round.id, area: item.key });
-                  return (
-                    <TableRow key={item.key}>
-                      <TableHead scope="row" className="font-normal">
-                        <Link
-                          href={`/leader?${params.toString()}`}
-                          className="font-medium text-primary"
-                          aria-current={areaFilter === item.key ? "true" : undefined}
-                        >
-                          Area {item.key}
-                        </Link>
-                      </TableHead>
-                      <TableCell className="tabular-nums">{item.clubs}</TableCell>
-                      <TableCell className="tabular-nums">{item.clubsMeetingGoal}</TableCell>
-                      {visitRound ? (
-                        <TableCell className="tabular-nums">
-                          {(() => {
-                            const visited = areaVisits.get(item.key);
-                            if (!visited) return "–";
-                            return `${visited.visited} of ${visited.clubs}${
-                              visited.visited >= visited.needed ? "" : ` (${visited.needed} needed)`
-                            }`;
-                          })()}
-                        </TableCell>
-                      ) : null}
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
+        <AreaSummaryTable
+          summary={areaSummary}
+          areaHref={(key) => `/leader?${new URLSearchParams({ round: round.id, area: key })}`}
+          currentArea={areaFilter}
+          showVisits={Boolean(visitRound)}
+          timeZone={timeZone}
+          copyText={areaSummaryText(
+            areaSummary,
+            [title, round.name, visitRound?.name].filter(Boolean).join(" · "),
+            timeZone,
+          )}
+          csvHref={`/api/leader/clubs?${new URLSearchParams({ round: round.id, view: "areas" })}`}
+        />
       ) : null}
 
       {trainingCard}
@@ -414,6 +386,8 @@ export default async function LeaderPage({
 
       <ClubReportList
         finished={finished}
+        // A Division Director sees each area's clubs together (backlog 9.3).
+        groupByArea={showAreas && !areaFilter}
         items={items}
         invite={invite}
         official={{ audience: "leader", timeZone, now }}

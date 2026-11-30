@@ -289,3 +289,24 @@ describe("leader CSV and last round (9.4, 9.5)", () => {
     if (visitRoundFor(localDateKey(new Date(), "UTC"))) expect(alpha.endsWith('"Yes"')).toBe(true);
   });
 });
+
+describe("council summary CSV (9.3)", () => {
+  test("a Division Director downloads one row per area and a total", async () => {
+    await setUp();
+    signIn(await leader("DIVISION"));
+    const { status, text } = await csv("?view=areas");
+    expect(status).toBe(200);
+    const lines = text.replace(/^﻿/, "").trim().split("\r\n");
+    expect(lines[0]).toBe(
+      '"Round","Visit round","Area","Area Director","Clubs","At goal 9","No officers on TLI","Visited","Last follow-up"',
+    );
+    expect(lines.map((line) => line.split(",")[2])).toEqual([
+      '"Area"',
+      '"Area D01"',
+      '"Area D02"',
+      '"Total"',
+    ]);
+    // D01: Alpha (an officer trained, one outstanding) and Quiet Club (nobody on TLI).
+    expect(lines[1]).toContain('"2","0","1"');
+  });
+});

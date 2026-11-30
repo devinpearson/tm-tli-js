@@ -652,6 +652,53 @@ function plural(count: number, one: string, many: string) {
 }
 
 /**
+ * ClubTable, split by area for a Division Director (backlog 9.3): their "Act now" list mixed four
+ * areas, so they couldn't see which Area Director's clubs these were. One table per area, in area
+ * order, each in its clubs' order; a single area is one table as before.
+ */
+function AreaGroupedTables({
+  items,
+  caption,
+  context,
+  finished = false,
+  groupByArea,
+}: {
+  items: ClubReportItem[];
+  caption: string;
+  context?: OfficialCountContext;
+  finished?: boolean;
+  groupByArea: boolean;
+}) {
+  const groups = new Map<string, ClubReportItem[]>();
+  for (const item of items) {
+    const area = areaLabel(item.club) ?? "No area";
+    groups.set(area, [...(groups.get(area) ?? []), item]);
+  }
+  if (!groupByArea || groups.size < 2) {
+    return <ClubTable items={items} caption={caption} context={context} finished={finished} />;
+  }
+  return (
+    <div className="space-y-5">
+      {[...groups.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([area, group]) => (
+          <div key={area} className="space-y-2">
+            <h4 className="text-sm font-semibold">
+              {area} <span className="text-muted-foreground tabular-nums">({group.length})</span>
+            </h4>
+            <ClubTable
+              items={group}
+              caption={`${caption}: ${area}`}
+              context={context}
+              finished={finished}
+            />
+          </div>
+        ))}
+    </div>
+  );
+}
+
+/**
  * The clubs in the order a leader acts on them (src/lib/club-sections.ts): "Act now", "At the
  * goal", "No officers on TLI yet" (one compact list with the registration link to share) and "Other
  * clubs".
@@ -661,6 +708,7 @@ export function ClubReportList({
   invite,
   official,
   finished = false,
+  groupByArea = false,
 }: {
   items: ClubReportItem[];
   /** The registration link and message for clubs with nobody on TLI. */
@@ -672,6 +720,8 @@ export function ClubReportList({
    * and the registration link. Callers leave out the reminder actions too.
    */
   finished?: boolean;
+  /** Split the full tables by area (a Division Director's view, backlog 9.3). */
+  groupByArea?: boolean;
 }) {
   if (items.length === 0) {
     return (
@@ -697,7 +747,8 @@ export function ClubReportList({
           count={missed.length}
           description={`Fewer than ${OFFICERS_TRAINED_GOAL} of the 7 roles trained by the end of the round, by the higher of TLI's and Toastmasters' counts.`}
         >
-          <ClubTable
+          <AreaGroupedTables
+            groupByArea={groupByArea}
             items={missed}
             caption="Clubs that missed goal 9 this round: officer training status per role"
             context={official}
@@ -729,7 +780,8 @@ export function ClubReportList({
         count={sections.actNow.length}
         description={`Someone registered hasn't finished, or the club is one or two short of ${OFFICERS_TRAINED_GOAL}. Closest to the goal first.`}
       >
-        <ClubTable
+        <AreaGroupedTables
+          groupByArea={groupByArea}
           items={sections.actNow}
           caption="Clubs to act on now, closest to the goal first: officer training status per role"
           context={official}
@@ -785,7 +837,8 @@ export function ClubReportList({
         count={sections.other.length}
         description={`Three or more short of ${OFFICERS_TRAINED_GOAL}, with nobody registered waiting to finish: the roles still to fill need officers to register.`}
       >
-        <ClubTable
+        <AreaGroupedTables
+          groupByArea={groupByArea}
           items={sections.other}
           caption="Other clubs: officer training status per club and role"
           context={official}

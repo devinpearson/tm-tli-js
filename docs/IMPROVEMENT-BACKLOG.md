@@ -864,7 +864,7 @@ the completion's snapshot; several offices joined with "and"). Not on /verify: t
 promises that page shows only the name, course, date and round, so adding the club and role there
 is left as a decision.
 
-### 9.3 A council summary for Division Directors (M)
+### 9.3 A council summary for Division Directors (M) — done 28 November 2026
 
 Marlene's report to council is one row per area: Area Director (and whether they're trained),
 clubs at the goal, clubs with no officers on TLI, visits with the 75% line, and a division total.
@@ -877,6 +877,14 @@ Area Director's clubs have had no reminder, note or visit lately.
   Division total row; "Copy for council" and a CSV of it.
 - Visits: "due 30 November · 2 days left" while a visit round is open.
 - Group "Act now" by area for Division Directors (or an area filter that remembers itself).
+
+Built: "By area" on the leader page is the council summary (src/lib/council-summary.ts): per area,
+the Area Director and their training, clubs, at goal 9, no officers on TLI, visits "2 of 5 (40%, 4
+needed)" and the last follow-up (latest note, reminder or visit, a visit by its day), with a Total
+row; "Copy for council" copies it tab-separated with a title line, and "Download this table (CSV)"
+is /api/leader/clubs?view=areas. The visits tile adds "Reports due 30 November · 3 days left".
+For a Division Director without an area filter, the full club tables (Act now, Other clubs, Missed
+goal 9) are split by area.
 
 ### 9.4 The leader page early in a round and after it (S) — done 28 November 2026
 

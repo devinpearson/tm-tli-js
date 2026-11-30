@@ -116,6 +116,8 @@ export type TimelineEntry = {
   detail?: string | null;
   /** A visit's report: whether it went to Toastmasters. */
   reportSent?: boolean;
+  /** When the follow-up happened, if not when it was written: a visit's day (ISO). */
+  happenedAt?: string;
   /** The training round of a note or reminder; the visit round of a visit. */
   roundName: string | null;
   /** Notes and visits: the viewer is the author or an admin (visits may also be updated). */
@@ -184,6 +186,7 @@ export function buildClubTimeline(input: {
       text: visitEntryText(visit),
       detail: visit.note,
       reportSent: visit.reportSent,
+      happenedAt: visit.visitedOn.toISOString(),
       roundName: visitRoundFor(dateKey(visit.visitedOn))?.name ?? null,
       canDelete: canChangeClubVisit(visit, input.viewer),
     })),
