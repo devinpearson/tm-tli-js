@@ -6,7 +6,7 @@
 # failing the run. Needs Docker and Chrome (CHROME_PATH, or one chrome-launcher finds). Reports go
 # to .lighthouseci/.
 #   scripts/lighthouse.sh                          # builds tli:local first
-#   scripts/lighthouse.sh ghcr.io/devinpearson/tli:sha-abc1234
+#   scripts/lighthouse.sh ghcr.io/devinpearson/tm-tli-js:sha-abc1234
 set -euo pipefail
 
 IMAGE="${1:-}"

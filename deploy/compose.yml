@@ -29,7 +29,7 @@ services:
       start_period: 20s
 
   app:
-    image: ghcr.io/devinpearson/tli:${IMAGE_TAG:-latest}
+    image: ghcr.io/devinpearson/tm-tli-js:${IMAGE_TAG:-latest}
     # The server's monitoring (ansible monitoring_required_containers) expects this name.
     container_name: tli
     restart: unless-stopped

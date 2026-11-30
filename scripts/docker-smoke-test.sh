@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs a freshly built image against a throwaway PostgreSQL before it is pushed:
-#   scripts/docker-smoke-test.sh ghcr.io/devinpearson/tli:sha-abc1234
+#   scripts/docker-smoke-test.sh ghcr.io/devinpearson/tm-tli-js:sha-abc1234
 set -euo pipefail
 
 IMAGE="${1:?usage: docker-smoke-test.sh <image>}"
