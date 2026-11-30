@@ -9,6 +9,7 @@
  */
 
 import { EMAIL_BRAND, type EmailLink, renderEmail } from "@/lib/email-templates";
+import { MEMBER_PROFILE_URL } from "@/lib/toastmasters-links";
 
 /** How long a pending registration stays usable. Matches the sign-in link's lifetime. */
 export const PENDING_REGISTRATION_TTL_MS = 24 * 60 * 60 * 1000;
@@ -161,6 +162,7 @@ export function buildLinkEmail(kind: LinkEmailKind, url: string, siteUrl: string
         "Signing in to TLI Training",
         [
           "Someone asked to sign in to TLI Training with this email address, but there's no account for it yet. To create one, register using the link below.",
+          `You'll need your Toastmasters member number. It's on your profile at ${MEMBER_PROFILE_URL} once you sign in there.`,
         ],
         { label: "Register", href: registerUrl },
         [ignore],

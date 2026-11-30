@@ -5,6 +5,7 @@ import Link from "next/link";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
 import { ButtonLink } from "@/components/ui/button-link";
+import { MEMBER_PROFILE_URL } from "@/lib/toastmasters-links";
 
 export const metadata: Metadata = {
   title: "TLI Training | Officer training for Toastmasters clubs",
@@ -159,7 +160,17 @@ export default function LandingPage() {
                 ))}
               </ul>
               <p className="mt-4 text-sm text-muted-foreground">
-                You&apos;ll need your Toastmasters member number to register.
+                You&apos;ll need your Toastmasters member number to register. Find it on{" "}
+                <a
+                  href={MEMBER_PROFILE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-medium text-primary underline underline-offset-4"
+                >
+                  your toastmasters.org profile
+                  <span className="sr-only"> (opens in a new tab)</span>
+                </a>
+                .
               </p>
             </div>
             <div className="rounded-xl border bg-card p-5 text-card-foreground">

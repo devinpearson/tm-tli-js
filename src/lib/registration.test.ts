@@ -73,6 +73,12 @@ describe("buildLinkEmail", () => {
     expect(buildLinkEmail("no-account", url, site).text).toContain(`${site}/register`);
   });
 
+  test("the register-first email says where to find the member number", () => {
+    expect(buildLinkEmail("no-account", url, site).text).toContain(
+      "https://toastmasters.org/myhome/profile",
+    );
+  });
+
   test("sign-in emails say there's no password and to open the link in the browser (9.1)", () => {
     for (const kind of ["sign-in", "finish-registration"] as const) {
       const { text } = buildLinkEmail(kind, url, site);

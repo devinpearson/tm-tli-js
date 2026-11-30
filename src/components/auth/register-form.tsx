@@ -22,6 +22,7 @@ import {
 import { OFFICER_ROLES } from "@/lib/constants";
 import { CONSENT_REQUIRED_MESSAGE } from "@/lib/legal";
 import { CLUB_REQUIRED_MESSAGE, needsClub } from "@/lib/officer-roles";
+import { MEMBER_PROFILE_URL } from "@/lib/toastmasters-links";
 import { toastmastersYear } from "@/lib/toastmasters-year";
 
 export function RegisterForm({ initialError = null }: { initialError?: string | null }) {
@@ -131,8 +132,18 @@ export function RegisterForm({ initialError = null }: { initialError?: string | 
           <div className="space-y-2">
             <Label htmlFor="memberNumber">Member number</Label>
             <p id="memberNumber-hint" className="text-sm text-muted-foreground">
-              On your Toastmasters membership card, or in your profile when you sign in at
-              toastmasters.org. Your club's VP Education or Secretary can also look it up.
+              It's on{" "}
+              <a
+                href={MEMBER_PROFILE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-medium text-primary underline underline-offset-4"
+              >
+                your profile at toastmasters.org
+                <span className="sr-only"> (opens in a new tab)</span>
+              </a>{" "}
+              once you sign in there, and on your membership card. Your club's VP Education or
+              Secretary can also look it up.
             </p>
             <Input
               id="memberNumber"
