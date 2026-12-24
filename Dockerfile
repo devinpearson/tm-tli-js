@@ -56,6 +56,9 @@ COPY --chown=node:node scripts/docker-entrypoint.sh ./docker-entrypoint.sh
 # volume here; a new, empty named volume takes this directory's owner, so node can write to it.
 RUN mkdir -p /app/uploads && chown node:node /app/uploads
 
+# npm isn't used at run time; leaving it out keeps its bundled packages out of the image.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
+
 USER node
 EXPOSE 3000
 
