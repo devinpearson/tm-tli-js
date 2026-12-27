@@ -12,7 +12,7 @@ set -euo pipefail
 IMAGE="${1:-}"
 RUN_ID="tli-lighthouse-$$"
 NET="$RUN_ID-net"
-PG_IMAGE="postgres:16.15-alpine"
+PG_IMAGE="postgres:16.16-alpine"
 LHCI="@lhci/cli@0.16.0"
 CONFIG="lighthouserc.json"
 

@@ -10,7 +10,7 @@ name: tli
 services:
   # Not published: only the app reaches it, on this stack's network.
   db:
-    image: postgres:16.15-alpine
+    image: postgres:16.16-alpine
     restart: unless-stopped
     labels:
       autoheal: "true"

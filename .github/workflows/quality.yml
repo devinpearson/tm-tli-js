@@ -25,7 +25,7 @@ jobs:
     # compose.dev.yml and production.
     services:
       postgres:
-        image: postgres:16.15-alpine
+        image: postgres:16.16-alpine
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -82,7 +82,7 @@ jobs:
     # e2e/reset-db.ts drops and recreates tli_e2e on this server at the start of the run.
     services:
       postgres:
-        image: postgres:16.15-alpine
+        image: postgres:16.16-alpine
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
