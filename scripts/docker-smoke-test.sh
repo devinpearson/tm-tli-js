@@ -7,7 +7,7 @@ IMAGE="${1:?usage: docker-smoke-test.sh <image>}"
 RUN_ID="tli-smoke-$$"
 NET="$RUN_ID-net"
 PORT="${SMOKE_PORT:-18095}"
-PG_IMAGE="postgres:16.15-alpine"
+PG_IMAGE="postgres:16.16-alpine"
 base="http://127.0.0.1:$PORT"
 
 cleanup() {

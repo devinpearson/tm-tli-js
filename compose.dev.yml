@@ -4,7 +4,7 @@ name: tli-dev
 
 services:
   db:
-    image: postgres:16.15-alpine
+    image: postgres:16.16-alpine
     environment:
       POSTGRES_DB: tli
       POSTGRES_USER: tli
